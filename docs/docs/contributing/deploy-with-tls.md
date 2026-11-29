@@ -21,7 +21,7 @@ flowchart LR
 - NGINX forwards the gRPC stream to `router:50051` inside the Compose network.
 - The router and the worker are never published on the host.
 
-The router has no TLS settings. TLS is configured only in NGINX.
+The router's inbound gRPC listener has no TLS settings. NGINX configures client-facing TLS. Outbound OpenTelemetry exporter TLS is separate; see [Configure tracing](/docs/contributing/configure-services#configure-tracing).
 
 :::warning[Keep the router private]
 Workers register with the router over plaintext, with no token. The token guards only the client-facing service. Do not expose ports `50051` or `50052` to the internet.
@@ -51,10 +51,10 @@ The `--standalone` mode starts a temporary web server on port 80 to prove owners
 
 NGINX expects exactly two files, mounted from `nginx/certs/` in the repository into `/etc/nginx/certs/`:
 
-| File | Content |
-| --- | --- |
+| File                     | Content                                            |
+| ------------------------ | -------------------------------------------------- |
 | `nginx/certs/server.crt` | The certificate chain (Certbot's `fullchain.pem`). |
-| `nginx/certs/server.key` | The private key (Certbot's `privkey.pem`). |
+| `nginx/certs/server.key` | The private key (Certbot's `privkey.pem`).         |
 
 Copy the files instead of linking them, because Certbot's `live` files are symlinks that do not resolve inside a container mount:
 
@@ -98,20 +98,20 @@ Two settings are specific to gRPC:
 
 1. Generate a long random token:
 
-   ```bash
-   python -c "import secrets; print(secrets.token_urlsafe(32))"
-   ```
+    ```bash
+    python -c "import secrets; print(secrets.token_urlsafe(32))"
+    ```
 
 2. Create an override file named `docker-compose.auth.yml` next to the other compose files. The router reads the token from its `AUTH_TOKEN` environment variable, and the compose file does not set it.
 
-   ```yaml
-   services:
-     router:
-       environment:
-         AUTH_TOKEN: ${READIE_ROUTER_AUTH_TOKEN:?set READIE_ROUTER_AUTH_TOKEN}
-   ```
+    ```yaml
+    services:
+        router:
+            environment:
+                AUTH_TOKEN: ${READIE_ROUTER_AUTH_TOKEN:?set READIE_ROUTER_AUTH_TOKEN}
+    ```
 
-   The `:?` syntax makes Compose stop with an error if the variable is missing. Without it, an empty value would leave the router without authentication, because an empty `AUTH_TOKEN` means authentication is off.
+    The `:?` syntax makes Compose stop with an error if the variable is missing. Without it, an empty value would leave the router without authentication, because an empty `AUTH_TOKEN` means authentication is off.
 
 3. Set the value in `.env` as `READIE_ROUTER_AUTH_TOKEN=<token>`, which Compose reads for substitution, or export it in the shell. Do not commit the token.
 
@@ -172,7 +172,8 @@ The defaults are open so that local runs and tests work without certificates. Be
 4. Choose the sandbox network mode. The worker's `SANDBOX_NETWORK` setting defaults to `sandbox` when unset. That value gives sandboxed code routed network access, so it can reach PyPI to install packages. Set `SANDBOX_NETWORK=none` for a network-isolated posture. Prefer `sandbox` over `host`, because `host` shares the worker's own network with the sandbox. The example env file in `worker/` sets `none`, so check which value the deployment uses.
 5. Pin packages. If you allow `@remote(packages=...)`, unpinned or mistyped names carry supply-chain risk. That risk comes with any network access.
 6. Isolate the host. Run workers on machines that hold nothing else of value. The compose file runs the worker container as privileged, and a sandbox escape lands on that host.
-7. Keep secrets out of the repository. The pipeline reads `AZURE_API_KEY` and `AZURE_ENDPOINT` only to generate corpus data, from the environment or a git-ignored `.env` file. The pipeline does not write them to the corpus, manifests, or logs.
+7. Keep the telemetry collector private. Compose sends traces to it over plaintext OTLP/gRPC and publishes no collector port. Only the collector receives Grafana credentials. Use TLS with CA and optional client certificates when exporting to a collector outside the trusted network; see [Configure tracing](/docs/contributing/configure-services#configure-tracing).
+8. Keep secrets out of the repository. The pipeline reads `AZURE_API_KEY` and `AZURE_ENDPOINT` only to generate corpus data, from the environment or a git-ignored `.env` file. The pipeline does not write them to the corpus, manifests, or logs.
 
 Egress from a sandbox excludes the worker's own container network and the link-local range `169.254.0.0/16`, where cloud metadata services live.
 

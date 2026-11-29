@@ -103,15 +103,13 @@ class ProxyService(proxy_pb2_grpc.ProxyServiceServicer):
                 {
                     "request_id": header.request_id,
                     "session_id": header.session_id,
-                    "config": {
-                        "imports": list(header.config.imports),
-                        "budgets": [
-                            {"kind": budget.kind, "alloc": budget.alloc, "max": budget.max}
-                            for budget in header.config.budgets
-                        ],
-                        "gpu": header.config.gpu,
-                        "disable_optimized_execution": header.config.disable_optimized_execution,
-                    },
+                    "config.imports": list(header.config.imports),
+                    "config.budgets": [
+                        {"kind": budget.kind, "alloc": budget.alloc, "max": budget.max}
+                        for budget in header.config.budgets
+                    ],
+                    "config.gpu": header.config.gpu,
+                    "config.disable_optimized_execution": header.config.disable_optimized_execution,
                 }
             )
             with (
@@ -206,7 +204,7 @@ class ProxyService(proxy_pb2_grpc.ProxyServiceServicer):
             )
         )
 
-        placement_attrs: dict[str, int | str] = {
+        placement_attrs: dict[str, int | str | bool] = {
             KEY_WORKER_ID: placement.worker_id,
             KEY_CHECKPOINT_ID: placement.checkpoint_id,
             KEY_CONTAINER_ID: placement.container_id,

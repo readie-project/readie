@@ -59,21 +59,21 @@ If a call appears to have run out of memory, the worker retries it once with a l
 
 A call that uses a [session](/docs/concepts/sessions) leaves its sandbox running so that the next call is fast. Two timers determine how long the sandbox remains:
 
-| Setting | Component | Default | Effect |
-| --- | --- | --- | --- |
-| `SANDBOX_IDLE_TTL` | worker | `5m` | After this idle time, the worker destroys the sandbox. `0` turns the cleanup off. |
-| `EXECUTOR_TTL` | router | `600` seconds | After this idle time, the router forgets the sandbox. |
+| Setting            | Component | Default       | Effect                                                                            |
+| ------------------ | --------- | ------------- | --------------------------------------------------------------------------------- |
+| `SANDBOX_IDLE_TTL` | worker    | `5m`          | After this idle time, the worker destroys the sandbox. `0` turns the cleanup off. |
+| `EXECUTOR_TTL`     | router    | `600` seconds | After this idle time, the router forgets the sandbox.                             |
 
 To keep session sandboxes for 15 minutes, raise both values so that they stay in step:
 
 ```yaml
 services:
-  worker:
-    environment:
-      SANDBOX_IDLE_TTL: 15m
-  router:
-    environment:
-      EXECUTOR_TTL: "900"
+    worker:
+        environment:
+            SANDBOX_IDLE_TTL: 15m
+    router:
+        environment:
+            EXECUTOR_TTL: "900"
 ```
 
 A longer lifetime holds memory for callers that might not return. A session whose sandbox is gone fails with a session-expired error. See [Sessions and errors](/docs/getting-started/sessions-and-errors).
@@ -82,11 +82,11 @@ A longer lifetime holds memory for callers that might not return. A session whos
 
 The `SANDBOX_NETWORK` setting on the worker has three values:
 
-| Value | Meaning |
-| --- | --- |
+| Value               | Meaning                                                                                         |
+| ------------------- | ----------------------------------------------------------------------------------------------- |
 | `sandbox` (default) | The sandbox has its own network stack with outside access. Package installs and downloads work. |
-| `host` | The sandbox shares the host's network stack. |
-| `none` | The sandbox has no network. |
+| `host`              | The sandbox shares the host's network stack.                                                    |
+| `none`              | The sandbox has no network.                                                                     |
 
 The value is part of a checkpoint's compatibility check. Checkpoints are captured under one setting and restore only under the same setting. If you change the value on the worker, the checkpoints no longer match, and by default the worker drops them (see [Configure strict checkpoint checking](#configure-strict-checkpoint-checking)). The `make capture` target does not forward `SANDBOX_NETWORK`, so a custom value for the pipeline requires a change to how the pipeline runs. Keep the value at `sandbox` unless you build and run your own generation.
 
@@ -103,12 +103,12 @@ Keep the setting `true` in production. Set it to `false` only for experiments, w
 
 A long call can reach three separate limits. Raise every limit that applies.
 
-| Limit | Component | Default |
-| --- | --- | --- |
-| Per-call `timeout` | caller (`@remote(timeout=...)`) | none |
-| `EXECUTION_TIMEOUT` | router | 3600 seconds |
-| `EXECUTION_TIMEOUT` | worker | `1h` |
-| `grpc_read_timeout` and `grpc_send_timeout` | NGINX configuration | `1h` |
+| Limit                                       | Component                       | Default      |
+| ------------------------------------------- | ------------------------------- | ------------ |
+| Per-call `timeout`                          | caller (`@remote(timeout=...)`) | none         |
+| `EXECUTION_TIMEOUT`                         | router                          | 3600 seconds |
+| `EXECUTION_TIMEOUT`                         | worker                          | `1h`         |
+| `grpc_read_timeout` and `grpc_send_timeout` | NGINX configuration             | `1h`         |
 
 ## Point the router at the catalogue
 
@@ -118,16 +118,31 @@ Without checkpoint catalogues, the router cold-starts every call. The compose fi
 
 The router and the worker log JSON by default. To read logs while debugging, switch to a readable format and raise the verbosity:
 
-| Component | Settings |
-| --- | --- |
-| Router | `LOG_LEVEL=debug`, `LOG_FORMAT=console` |
-| Worker | `LOG_LEVEL=debug`, `LOG_FORMAT=text` |
+| Component | Settings                                |
+| --------- | --------------------------------------- |
+| Router    | `LOG_LEVEL=debug`, `LOG_FORMAT=console` |
+| Worker    | `LOG_LEVEL=debug`, `LOG_FORMAT=text`    |
 
 The local compose file already sets the worker's level to `debug`.
 
+## Configure tracing
+
+The router and all workers export OTLP/gRPC to the private collector. The collector owns the external backend endpoint and authentication. Service telemetry identities are independent of the `SERVICE_NAME` network hostname.
+
+1. Set `GRAFANA_OTLP_ENDPOINT` and `GRAFANA_OTLP_AUTH` in the root `.env` for the collector. Rename the old backend `OTEL_EXPORTER_OTLP_ENDPOINT` variable to `GRAFANA_OTLP_ENDPOINT` when upgrading.
+2. Set `READIE_TRACE_SAMPLE_RATIO` to a probability from `0` to `1`. Compose configures parent-based sampling on the router and CPU/GPU workers. The router chooses sampling for public requests; workers preserve that decision.
+3. Set `OTEL_SDK_DISABLED=true` or `OTEL_TRACES_EXPORTER=none` in the root `.env` to disable tracing across those services. Set the variable on one service through a Compose override to disable only that service. These controls prevent recording and exporter creation, rather than exporting empty batches.
+4. Recreate the affected containers after changing settings.
+
+Compose explicitly passes a shared allowlist of telemetry variables. It does not forward arbitrary host `OTEL_*` values. When running the router outside Compose, export tracing settings in its process environment; the router does not read them from `.env`. Add resource attributes, headers, certificates, or per-service endpoint overrides to the service's `environment` mapping when needed. Keep Grafana credentials on the collector. Do not add exporter settings to executor sandboxes or initialize an exporting SDK in the client library.
+
+For a collector outside the private Compose network, configure its TLS listener and set `OTEL_EXPORTER_OTLP_ENDPOINT=https://collector.example.com:4317` on each exporting service. Mount its CA file and set `OTEL_EXPORTER_OTLP_CERTIFICATE` when system trust does not cover it. Use the matching client certificate/key variables for mutual TLS. Changing exporter settings does not configure the collector's listener or the services' inbound RPC TLS.
+
+Use lowercase `grpc` for `OTEL_EXPORTER_OTLP_PROTOCOL` and `otlp` or `none` for `OTEL_TRACES_EXPORTER`. Standard trace-specific settings override generic exporter settings. Export timeouts use milliseconds in both languages. On the router, unset endpoint, protocol, and timeout variables to use their fallbacks; empty values are invalid. See the shared [OpenTelemetry reference](/docs/contributing/configuration-reference#opentelemetry) for defaults, precedence, and SDK-managed validation.
+
 ## Configure client reports
 
-Client completion reports use the router's existing gRPC listener and private `OTEL_AGENT_ENDPOINT`; do not expose the collector. Clients opt in as described in the [SDK reference](/docs/guides/sdk#completion-reports).
+Client completion reports use the router's existing gRPC listener and private collector; do not expose the collector. Clients opt in as described in the [SDK reference](/docs/guides/sdk#completion-reports).
 
 Set `CLIENT_REPORT_CAPACITY=0` to disable report token issuance. Otherwise, capacity bounds active grants and accepted-report tombstones together. At capacity, executions continue without a report token. `CLIENT_REPORT_TTL` bounds post-execution grace, and `CLIENT_REPORT_MAX_DURATION` limits accepted elapsed time. Defaults and active-grant deadlines are in the [configuration reference](/docs/contributing/configuration-reference#tracing-and-client-reports).
 

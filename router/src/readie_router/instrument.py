@@ -13,10 +13,6 @@ from typing import Any, Literal
 
 import structlog
 from opentelemetry import trace
-from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
-from opentelemetry.sdk.resources import SERVICE_NAME, Resource
-from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from structlog.stdlib import BoundLogger
 
 # Attribute keys, shared with the Go worker's internal/logging package. Constants
@@ -35,19 +31,6 @@ _LEVELS: dict[str, int] = {
     "warning": logging.WARNING,
     "error": logging.ERROR,
 }
-
-
-def setup_tracer(endpoint: str, service_name: str) -> TracerProvider:
-    """Set up global tracer provider.
-
-    Returns the global `TracerProvider`, which should be explicitly shut down at
-    program exit so no traces are lost.
-    """
-    tracer = TracerProvider(resource=Resource.create(attributes={SERVICE_NAME: service_name}))
-    processor = BatchSpanProcessor(OTLPSpanExporter(endpoint=endpoint, insecure=True))
-    tracer.add_span_processor(processor)
-    trace.set_tracer_provider(tracer)
-    return tracer
 
 
 def configure_logging(

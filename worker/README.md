@@ -50,6 +50,7 @@ internal/
   sandbox/             the runtime seam - stdlib only, no runtime knowledge
   runsc/               the only package that knows gVisor exists
   registry/            reporting worker and executor state to the router
+  telemetry/           process-owned OpenTelemetry bootstrap
   config/ logging/ clock/
   testutil/            fakes: fakesandbox, fakeregistry, fakeexecutor, fakesink
   integration/         end-to-end tests over bufconn
@@ -183,6 +184,39 @@ this work. A later call naming the same container waits for its prior finalizer;
 other containers proceed independently.
 
 ## Tracing
+
+`internal/telemetry` initializes tracing from standard, case-sensitive `OTEL_*`
+process environment variables. `main.run` loads the local `.env` outside
+production before initializing the SDK. Compose explicitly supplies the same
+telemetry mapping to CPU and GPU workers; arbitrary host variables are not
+forwarded.
+
+- `OTEL_SERVICE_NAME` defaults to `readie-worker`, independent of the network
+  hostname `SERVICE_NAME`. `OTEL_RESOURCE_ATTRIBUTES` adds resource attributes;
+  `OTEL_SERVICE_NAME` takes precedence over its `service.name` attribute.
+- `OTEL_EXPORTER_OTLP_ENDPOINT` defaults to `https://localhost:4317`. Compose
+  uses `http://telemetry-agent:4317`. The exporter no longer forces plaintext,
+  an endpoint, or a timeout over environment settings. SDK-native headers, CA
+  certificates, and client certificate/key variables configure collector TLS.
+- Only `OTEL_TRACES_EXPORTER=otlp` and `OTEL_EXPORTER_OTLP_PROTOCOL=grpc` are
+  supported for export. Unsupported selectors fail startup. `OTEL_SDK_DISABLED=true`
+  or `OTEL_TRACES_EXPORTER=none` disables recording and exporter creation,
+  including children of sampled parents.
+- Signal-specific `OTEL_EXPORTER_OTLP_TRACES_*` settings override generic
+  settings. Export timeout variables use milliseconds, default `10000`.
+- The SDK reads sampler and batch settings directly. Compose selects
+  `parentbased_traceidratio` with `READIE_TRACE_SAMPLE_RATIO`, default `1.0`,
+  so workers preserve the router's sampling decision. An always-on worker
+  sampler would instead record children of unsampled router spans.
+- Invalid exporter or resource setup fails startup. An unreachable collector
+  does not block service startup; export remains best-effort. After application
+  draining, tracer shutdown has a five-second deadline detached from signal
+  cancellation.
+
+Grafana credentials belong only on the collector, whose upstream deployment
+setting is `GRAFANA_OTLP_ENDPOINT`. Exporter configuration is not forwarded into
+executor sandboxes. See the shared [OpenTelemetry reference](https://readie.org/docs/contributing/configuration-reference#opentelemetry)
+for defaults and supported settings.
 
 `main.run` injects its OpenTelemetry tracer through `app.New` into the gRPC
 execution service and runner. A nil tracer uses a no-op implementation, so tests
@@ -614,12 +648,12 @@ To distinguish a restore from a cold start, check the following in order:
   the worker drops every checkpoint at boot, so no restore is attempted for the
   life of that process, regardless of what an individual request asks for.
 - **Per-request worker logs.** A restore logs `"container restored from
-  checkpoint"` (INFO) and names the checkpoint. A cold start logs one of two
+checkpoint"` (INFO) and names the checkpoint. A cold start logs one of two
   WARN messages, each naming the underlying error:
-  - `"cannot resolve the requested checkpoint; starting cold"`: the requested id
-    is not installed on this worker.
-  - `"checkpoint restore failed, falling back to a cold start"`: the id was
-    valid, but the restore call failed.
+    - `"cannot resolve the requested checkpoint; starting cold"`: the requested id
+      is not installed on this worker.
+    - `"checkpoint restore failed, falling back to a cold start"`: the id was
+      valid, but the restore call failed.
 - **The wire response, for router-side code.**
   `WorkerExecutionResponse.checkpoint_id` carries the checkpoint that the
   request ran against. An empty value means that the request cold-started. A

@@ -42,6 +42,10 @@ Running user code is the purpose of the product, and [gVisor](/docs/concepts/glo
 
 The remaining risk is a gVisor escape. The gVisor version is pinned in one place, and checkpoints depend on it, so upgrading it requires rebuilding the checkpoints. Monitor the [gVisor security advisories](https://github.com/google/gvisor/security/advisories).
 
+## Telemetry transport
+
+The router and workers export to a private collector over plaintext OTLP/gRPC in Compose. Only the collector receives backend credentials; its listener is not published on the host. External collectors require TLS on both ends. Telemetry export settings do not configure inbound service RPC security and are not forwarded into executor sandboxes. See [Telemetry export](/docs/architecture/security-model#telemetry-export) and [Configure tracing](/docs/contributing/configure-services#configure-tracing).
+
 ## Executor-reported telemetry
 
 The executor does not contact the collector. It sends a bounded JSON timing

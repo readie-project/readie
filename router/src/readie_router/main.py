@@ -7,8 +7,9 @@ import signal
 import sys
 
 import structlog
+from opentelemetry import trace
 
-from readie_router import instrument
+from readie_router import instrument, telemetry
 from readie_router.app import App
 from readie_router.config import Settings
 
@@ -17,7 +18,8 @@ async def _serve() -> None:
     """Build the router and run it until a signal arrives."""
     settings = Settings()
     instrument.configure_logging(level=settings.log_level, fmt=settings.log_format)
-    tracer = instrument.setup_tracer(settings.otel_agent_endpoint, settings.service_name)
+    tracer = telemetry.create_tracer_provider(telemetry.get_tracing_config())
+    trace.set_tracer_provider(tracer)
     try:
         log = structlog.get_logger("main")
         log.info(
@@ -36,7 +38,7 @@ async def _serve() -> None:
 
         await App(settings).run(stop)
     finally:
-        tracer.shutdown()
+        telemetry.shutdown_tracer(tracer)
 
 
 def main() -> int:

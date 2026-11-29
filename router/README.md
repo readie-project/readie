@@ -243,28 +243,63 @@ the field names below in upper case. A `.env` file is honored if present. For th
 full variable reference, see
 [Configuration reference](https://readie.org/docs/contributing/configuration-reference).
 
-| Variable | Description |
-| --- | --- |
-| `BIND_HOST`, `PORT` | Address the server binds. |
-| `SERVICE_NAME` | Name the router advertises to workers. |
-| `MAX_CONCURRENT_RPCS`, `MAX_MESSAGE_BYTES` | Inbound gRPC limits. |
-| `DEFAULT_MEMORY`, `MEMORY_HEADROOM` | Placement. `DEFAULT_MEMORY` is the memory budget for a request that sets none. `MEMORY_HEADROOM` is the fraction of a worker's memory that the router commits. |
-| `CATALOGUE_DIR` | Directory of per-flavor `<flavor>.json` catalogues. If absent, every request cold-starts. |
-| `AUTH_TOKEN` | Bearer token required on ProxyService. If unset, authentication is disabled. |
-| `SESSION_WAIT_TIMEOUT`, `EXECUTION_TIMEOUT` | Per-request bounds. |
-| `PROBE_INTERVAL`, `PROBE_TIMEOUT`, `PROBE_FAILURE_THRESHOLD` | Liveness probing. |
-| `REAPER_INTERVAL`, `WORKER_TTL`, `EXECUTOR_TTL`, `EXECUTOR_ERROR_TTL` | Eviction of workers, executors, and leases. Sessions have no TTL of their own (see Session lifetime and tombstones). |
-| `SHUTDOWN_GRACE` | Drain budget on SIGTERM. |
-| `LOG_LEVEL`, `LOG_FORMAT` | Logging. `LOG_FORMAT` is `json` or `console`. |
-| `OTEL_AGENT_ENDPOINT` | Private OTLP/gRPC collector endpoint; defaults to `telemetry-agent:4317`. |
-| `CLIENT_REPORT_TTL` | Positive report grace in seconds, default `300`; active grant deadlines are also bounded as described above. |
-| `CLIENT_REPORT_CAPACITY` | Maximum grants plus accepted-report tombstones, default `10000`; `0` disables issuance. |
-| `CLIENT_REPORT_MAX_DURATION` | Maximum reported monotonic duration in seconds, default `86400`; must be positive and finite. |
+| Variable                                                              | Description                                                                                                                                                    |
+| --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BIND_HOST`, `PORT`                                                   | Address the server binds.                                                                                                                                      |
+| `SERVICE_NAME`                                                        | Name the router advertises to workers.                                                                                                                         |
+| `MAX_CONCURRENT_RPCS`, `MAX_MESSAGE_BYTES`                            | Inbound gRPC limits.                                                                                                                                           |
+| `DEFAULT_MEMORY`, `MEMORY_HEADROOM`                                   | Placement. `DEFAULT_MEMORY` is the memory budget for a request that sets none. `MEMORY_HEADROOM` is the fraction of a worker's memory that the router commits. |
+| `CATALOGUE_DIR`                                                       | Directory of per-flavor `<flavor>.json` catalogues. If absent, every request cold-starts.                                                                      |
+| `AUTH_TOKEN`                                                          | Bearer token required on ProxyService. If unset, authentication is disabled.                                                                                   |
+| `SESSION_WAIT_TIMEOUT`, `EXECUTION_TIMEOUT`                           | Per-request bounds.                                                                                                                                            |
+| `PROBE_INTERVAL`, `PROBE_TIMEOUT`, `PROBE_FAILURE_THRESHOLD`          | Liveness probing.                                                                                                                                              |
+| `REAPER_INTERVAL`, `WORKER_TTL`, `EXECUTOR_TTL`, `EXECUTOR_ERROR_TTL` | Eviction of workers, executors, and leases. Sessions have no TTL of their own (see Session lifetime and tombstones).                                           |
+| `SHUTDOWN_GRACE`                                                      | Drain budget on SIGTERM.                                                                                                                                       |
+| `LOG_LEVEL`, `LOG_FORMAT`                                             | Logging. `LOG_FORMAT` is `json` or `console`.                                                                                                                  |
+| `CLIENT_REPORT_TTL`                                                   | Positive report grace in seconds, default `300`; active grant deadlines are also bounded as described above.                                                   |
+| `CLIENT_REPORT_CAPACITY`                                              | Maximum grants plus accepted-report tombstones, default `10000`; `0` disables issuance.                                                                        |
+| `CLIENT_REPORT_MAX_DURATION`                                          | Maximum reported monotonic duration in seconds, default `86400`; must be positive and finite.                                                                  |
 
 `BIND_HOST` and `SERVICE_NAME` are separate settings. `BIND_HOST` is the
 interface the server listens on, and `SERVICE_NAME` is the hostname that peers
 use to reach the router. Binding a hostname such as `router:50051` works only
 where that name resolves to a local interface.
+
+### OpenTelemetry
+
+`telemetry.py` reads standard, case-sensitive `OTEL_*` process environment
+variables and builds and shuts down the provider. The router's `.env` settings
+file does not configure OpenTelemetry. Compose passes its shared telemetry
+mapping explicitly.
+
+- Compose sets `OTEL_SERVICE_NAME=readie-router`, independent of the advertised
+  hostname. The SDK uses `OTEL_RESOURCE_ATTRIBUTES` for additional attributes,
+  gives `OTEL_SERVICE_NAME` precedence over its `service.name` attribute, and
+  uses its `unknown_service` fallback when neither supplies a name.
+- `OTEL_EXPORTER_OTLP_ENDPOINT` defaults to `https://localhost:4317`. Compose
+  sets `http://telemetry-agent:4317`. TLS is no longer forced off. Standard
+  headers, CA certificates, and client certificate/key settings use SDK handling.
+- The router supports `OTEL_TRACES_EXPORTER=otlp` (the default, also used for an
+  empty selector) and `OTEL_EXPORTER_OTLP_PROTOCOL=grpc`. `OTEL_SDK_DISABLED=true`
+  or `OTEL_TRACES_EXPORTER=none` disables recording and skips exporter setup.
+  An explicit SDK disable also skips validation of the exporter selector.
+- Signal-specific `OTEL_EXPORTER_OTLP_TRACES_*` settings override generic
+  settings. Use lowercase values for the exporter and protocol. Unset endpoint,
+  protocol, and timeout variables to use the fallback; empty values are invalid.
+  Export timeout variables use milliseconds, default `10000`; the tracing
+  configuration converts them to the Python exporter's seconds API.
+- The SDK reads `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG`, and standard
+  batch processor settings. Compose uses `parentbased_traceidratio` with
+  `READIE_TRACE_SAMPLE_RATIO`, default `1.0`. Public callers cannot choose the
+  trace identity or sampling decision; workers preserve the router's decision.
+- Application draining precedes tracer shutdown, which has a five-second
+  best-effort wait budget. Telemetry loss never changes a completed result.
+
+The former `OTEL_AGENT_ENDPOINT` setting is removed. Use
+`OTEL_EXPORTER_OTLP_ENDPOINT` instead. Grafana credentials belong only on the
+collector, whose upstream deployment setting is `GRAFANA_OTLP_ENDPOINT`.
+See the shared [OpenTelemetry reference](https://readie.org/docs/contributing/configuration-reference#opentelemetry)
+for defaults and supported settings.
 
 ## Persistence
 

@@ -79,6 +79,12 @@ A missing or wrong token receives `UNAUTHENTICATED`. The comparison is constant-
 
 The check sits behind an `Authenticator` protocol, so a deployment can replace the single shared token with a stronger mechanism.
 
+## Telemetry export
+
+The router and workers export traces to a private collector. Compose explicitly supplies their `OTEL_*` environment variables and uses plaintext OTLP/gRPC on the trusted container network; the collector has no published host port. Only the collector receives Grafana credentials. It owns batching and backend routing. Exporter settings and collector credentials are not forwarded into executor sandboxes.
+
+Public callers cannot choose trace identity or sampling. The router makes the sampling decision, and workers preserve it under parent-based sampling. Client completion-report opt-in is independent of server tracing. A collector outside the trusted network requires TLS configured on both the exporter and collector; exporter TLS does not change inbound RPC security. See [Configure tracing](/docs/contributing/configure-services#configure-tracing).
+
 ## Executor telemetry
 
 The executor sends timing observations over its existing Unix socket, after the

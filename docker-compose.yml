@@ -1,5 +1,13 @@
 name: readie
 
+x-telemetry-env: &telemetry-env
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://telemetry-agent:4317
+  OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+  OTEL_TRACES_EXPORTER: "${OTEL_TRACES_EXPORTER:-otlp}"
+  OTEL_SDK_DISABLED: "${OTEL_SDK_DISABLED:-false}"
+  OTEL_TRACES_SAMPLER: parentbased_traceidratio
+  OTEL_TRACES_SAMPLER_ARG: "${READIE_TRACE_SAMPLE_RATIO:-1.0}"
+
 services:
   nginx:
     image: nginx:alpine
@@ -23,13 +31,8 @@ services:
       # Without them the router cold-starts every request, as before.
       CATALOGUE_DIR: /var/lib/readie/catalogues
 
-      OTEL_SERVICE_NAME: "router"
-
-      # TODO: prob want custom config so the client turning off instrumentation
-      # doesn't propogate throughout all services
-      # "parentbased_traceidratio" for specific sampling rate, "always_off" to turn off,
-      OTEL_TRACES_SAMPLER: "always_on"
-      OTEL_TRACES_SAMPLER_ARG: 1.0  # sampling rate when sampler is traceidratio
+      OTEL_SERVICE_NAME: "readie-router"
+      <<: *telemetry-env
     volumes:
       # The catalogues `make generation` writes into ./catalogues, read only.
       # Must match CATALOGUE_DIR above and the generations the workers are running.
@@ -89,6 +92,9 @@ services:
       # the host and not this cgroup.
       WORKER_MEM_TOTAL: ${READIE_WORKER_MEM_TOTAL:-4Gi}
       WORKER_MAX_EXECUTORS: ${READIE_WORKER_MAX_EXECUTORS:-8}
+
+      OTEL_SERVICE_NAME: "readie-worker"
+      <<: *telemetry-env
     depends_on:
       router:
         condition: service_healthy
@@ -146,6 +152,8 @@ services:
     platform: linux/amd64
     container_name: worker-gpu
     environment:
+      <<: *telemetry-env
+      OTEL_SERVICE_NAME: "readie-worker"
       SERVICE_NAME: worker-gpu
       SANDBOX_IGNORE_CGROUPS: ${READIE_IGNORE_CGROUPS:-true}
       WORKER_MEM_TOTAL: ${READIE_WORKER_MEM_TOTAL:-8Gi}
@@ -225,9 +233,9 @@ services:
       - ./otel-collector-config.yaml:/etc/otelcol-contrib/config.yaml:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    environment:                                                            
-        OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:?required}
-        GRAFANA_OTLP_AUTH: ${GRAFANA_OTLP_AUTH:?required}
+    environment:
+      GRAFANA_OTLP_ENDPOINT: ${GRAFANA_OTLP_ENDPOINT:?required}
+      GRAFANA_OTLP_AUTH: ${GRAFANA_OTLP_AUTH:?required}
 
 volumes:
   worker-shared:

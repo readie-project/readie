@@ -56,7 +56,7 @@ the host kernel. The worker adds the following controls:
   `SANDBOX_NETWORK` straight through to `runsc --network` and defaults to
   `sandbox` when the variable is unset. A deployment therefore gets real, routed
   network access by default, because installing packages at request time (`uv pip
-  install` reaching PyPI) is the common case this project is built around. Set
+install` reaching PyPI) is the common case this project is built around. Set
   `SANDBOX_NETWORK=none` explicitly for the strict, network-isolated posture;
   `none` is a deliberate opt-out and not the default. In every mode, packages
   installed at request time carry the supply-chain risk of an unpinned or
@@ -111,6 +111,23 @@ secured, by design (the "external only" boundary). They remain plaintext with no
 authentication. Run the router-to-worker mesh on a private network, and do not
 expose the worker's port. Do not expose the router's port to anyone you would not
 give a shell to.
+
+### Telemetry export
+
+Only the router and CPU/GPU workers initialize exporting OpenTelemetry SDKs.
+Compose explicitly supplies their standard `OTEL_*` variables and sends traces
+by plaintext OTLP/gRPC to `telemetry-agent:4317` on the private container network.
+The collector has no published host port. It owns batching, backend routing, and
+Grafana authentication through collector-only `GRAFANA_OTLP_ENDPOINT` and
+`GRAFANA_OTLP_AUTH`. Do not forward these credentials or the service telemetry
+environment into executor sandboxes.
+
+For a collector outside this trusted network, configure its TLS listener and
+use an `https://` exporter endpoint with CA and optional client certificates.
+Exporter TLS is separate from inbound service RPC security. See
+[Configure tracing](https://readie.org/docs/contributing/configure-services#configure-tracing).
+Disabling client completion reports does not disable server tracing; server
+operators control sampling and SDK/exporter disabling independently.
 
 ### Executor telemetry
 
