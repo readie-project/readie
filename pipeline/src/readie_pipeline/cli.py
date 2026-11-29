@@ -2,7 +2,7 @@
 
 Four stages, each runnable alone::
 
-    readie-pipeline corpus    generate request snippets with a hosted model
+    readie-pipeline corpus    build the workload corpus for one flavor
     readie-pipeline analyze   measure package sizes and import times
     readie-pipeline plan      choose checkpoint contents, write the OCI spec
     readie-pipeline build     capture one gVisor checkpoint per planned set
@@ -18,41 +18,79 @@ be run without the other.
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
+import os
 import shutil
 import sys
+from collections import Counter
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 
 from readie_pipeline.capture.build import CaptureError, capture, measure_time
+from readie_pipeline.capture.rootfs import discover_rootfs_inventory, record_skipped
 from readie_pipeline.capture.spec import ExecutorMode, SpecError, build_config, runsc_version
 from readie_pipeline.catalogue import build_catalogue, write_catalogue
 from readie_pipeline.config import ALPHA_PRECISION, ConfigError, CorpusSettings, Settings
-from readie_pipeline.corpus.models import Corpus, CorpusError
+from readie_pipeline.corpus.generate import Report
+from readie_pipeline.corpus.models import Corpus, CorpusError, Source
 from readie_pipeline.manifest import CheckpointMeta, Manifest, write_plan
-from readie_pipeline.metadata.analyze import analyze, installed_packages
+from readie_pipeline.metadata.analyze import ColdProfile, analyze, installed_packages
+from readie_pipeline.metadata.cache import KernelCacheDropper
+from readie_pipeline.metadata.inventory import installed_versions
 from readie_pipeline.metadata.models import Metadata, MetadataError
+from readie_pipeline.metadata.progress import (
+    ProgressJournal,
+    incompatibility,
+    partial_path,
+    read_progress,
+)
 from readie_pipeline.planning.ports import Budget, CheckpointPlan, CheckpointPlanner
+from readie_pipeline.planning.requirements import (
+    distributions_for,
+    requirement_lines,
+    write_requirements,
+)
+
+PLANNER_NAMES = (
+    "greedy",
+    "kmedoids",
+    "knapsack",
+    "jaccard",
+    "fixed",
+)
+
+#: Planners resolved by name: module and class, imported on demand.
+PLANNERS: dict[str, tuple[str, str]] = {
+    "greedy": ("readie_pipeline.planning.greedy", "GreedyPlanner"),
+    "kmedoids": ("readie_pipeline.planning.kmedoids", "KMedoidsPlanner"),
+    "knapsack": ("readie_pipeline.planning.knapsack", "KnapsackPlanner"),
+    "jaccard": ("readie_pipeline.planning.jaccard", "JaccardAgglomerativePlanner"),
+}
 
 
 def build_planner(name: str, alpha: float) -> CheckpointPlanner:
     """Resolve a planner by name.
 
-    ``alpha`` is the shared size-vs-time weight; only the greedy planner uses it.
+    ``alpha`` is the shared size-vs-time weight. ``fixed`` ignores it; the other planners
+    use it to score the plan, and all but ``knapsack`` and the Jaccard planners also
+    to select.
     """
-    # Both nested imports avoid an import cycle.
+    # The nested import avoids an import cycle.
     from readie_pipeline.planning.fixed import FixedPlanner  # noqa: PLC0415
 
     if name == "fixed":
         return FixedPlanner()
-    if name == "greedy":
-        from readie_pipeline.planning.greedy import GreedyPlanner  # noqa: PLC0415
+    if name in PLANNERS:
+        module, cls = PLANNERS[name]
+        planner_class = getattr(importlib.import_module(module), cls)
+        planner: CheckpointPlanner = planner_class(alpha=alpha)
+        return planner
 
-        return GreedyPlanner(alpha=alpha)
-
-    msg = f"unknown planner {name!r}; choose from fixed, greedy"
+    msg = f"unknown planner {name!r}; choose from {', '.join(PLANNER_NAMES)}"
     raise ConfigError(msg)
 
 
@@ -60,23 +98,221 @@ def build_planner(name: str, alpha: float) -> CheckpointPlanner:
 # Stages
 # ---------------------------------------------------------------------------
 def cmd_corpus(settings: Settings, args: argparse.Namespace) -> int:
-    """Generate request snippets, or re-derive facts for already-generated ones."""
-    if args.reparse:
-        from readie_pipeline.corpus.generate import reparse  # noqa: PLC0415 - optional extra
+    """Generate the corpus for this run's flavor, or re-verify an existing one."""
+    from readie_pipeline.corpus.domains import DOMAINS  # noqa: PLC0415
+    from readie_pipeline.corpus.mix import parse_weights, schedule  # noqa: PLC0415
+    from readie_pipeline.corpus.models import Source  # noqa: PLC0415
 
-        reparse(settings.corpus_path)
+    only_sources = tuple(Source(s) for s in args.source or ())
+    only_domains = tuple(args.domain or ())
+    corpus_path = args.output or settings.corpus_path
+
+    if args.dry_run:
+        env = os.environ
+        weights = parse_weights((env.get("READIE_CORPUS_SOURCE_WEIGHTS") or "").strip())
+        if only_sources:
+            weights = {s: (w if s in only_sources else 0.0) for s, w in weights.items()}
+        total = args.total or int(env.get("READIE_CORPUS_TOTAL") or 2000)
+        seed = int(env["READIE_CORPUS_SEED"]) if env.get("READIE_CORPUS_SEED") else None
+        plan = schedule(total, weights, only_domains or DOMAINS, seed)
+        print(f"[*] {settings.flavor} corpus, adding {total} items -> {corpus_path}")
+        for source in Source:
+            share = sum(n for (_, src), n in plan.items() if src is source)
+            print(f"    {source.value}: {share}")
+        return 0
+
+    if args.clean:
+        return _clean(settings, args, corpus_path)
+
+    corpus_settings = CorpusSettings.from_env()
+    if args.no_rewrite:
+        corpus_settings = replace(corpus_settings, rewrite=False)
+
+    if args.revalidate:
+        from readie_pipeline.corpus.generate import revalidate  # noqa: PLC0415 - optional extra
+        from readie_pipeline.corpus.live import build_verifier  # noqa: PLC0415 - optional extra
+
+        verifier = build_verifier(
+            corpus_settings, settings.corpus_cache_path, _installed_packages(settings)
+        )
+        revalidate(corpus_path, verifier)
         return 0
 
     from readie_pipeline.corpus.generate import generate  # noqa: PLC0415 - optional extra
 
-    corpus_settings = CorpusSettings.from_env()
-    corpus = generate(
+    if args.total:
+        corpus_settings = replace(corpus_settings, total=args.total)
+    corpus, report = generate(
         corpus_settings,
-        settings.corpus_path,
-        categories=args.category or None,
+        settings.flavor,
+        corpus_path,
+        settings.corpus_cache_path,
+        only_sources=only_sources,
+        only_domains=only_domains,
+        known_packages=_installed_packages(settings),
+        exclude=tuple(args.exclude or ()),
     )
-    print(f"[*] corpus now holds {len(corpus)} requests at {settings.corpus_path}")
+    _report_generation(corpus, report, corpus_path)
     return 0
+
+
+def _report_generation(corpus: Corpus, report: Report, corpus_path: Path) -> None:
+    """Print what a generation run produced."""
+    print(f"[*] corpus now holds {len(corpus)} items at {corpus_path}")
+    for name, count in corpus.source_counts().items():
+        print(f"    {name}: {count}")
+    usage = corpus.package_usage()
+    if usage:
+        top = ", ".join(f"{name} {count}" for name, count in list(usage.items())[:10])
+        single = sum(1 for count in usage.values() if count == 1)
+        print(f"    most used packages (items): {top}")
+        print(f"    packages used by a single item: {single} of {len(usage)}")
+    if report.shortfall:
+        print(f"[!] {sum(report.shortfall.values())} items short of target:")
+        for (domain, source), missing in sorted(report.shortfall.items()):
+            print(f"    {source.value} / {domain}: {missing}")
+    for reason, count in sorted(report.rejected.items()):
+        print(f"    rejected ({reason}): {count}")
+    if report.cleaned or report.rewrites:
+        print(f"    cleaned: {report.cleaned} items had notebook syntax or paths fixed")
+    for outcome, count in sorted(report.rewrites.items()):
+        print(f"    stand-in rewrite ({outcome}): {count}")
+
+
+def _clean(settings: Settings, args: argparse.Namespace, corpus_path: Path) -> int:
+    """Make an existing corpus runnable, in place."""
+    from readie_pipeline.corpus.clean import RewriteLog, clean_corpus  # noqa: PLC0415
+    from readie_pipeline.corpus.verify import ResourceLookupError  # noqa: PLC0415
+
+    standins = verifier = None
+    workers = 6
+    if not args.no_rewrite:
+        from readie_pipeline.corpus.live import (  # noqa: PLC0415 - optional extra
+            build_standins,
+            build_verifier,
+        )
+
+        corpus_settings = CorpusSettings.from_env()
+        workers = corpus_settings.rewrite_workers
+        if corpus_settings.rewrite:
+            standins = build_standins(corpus_settings)
+            verifier = build_verifier(
+                corpus_settings, settings.corpus_cache_path, _installed_packages(settings)
+            )
+
+    def verify(new: tuple[str, ...]) -> list[str] | str:
+        assert verifier is not None  # noqa: S101 - only called when rewriting
+        try:
+            return verifier.missing(new)
+        except (ResourceLookupError, CorpusError) as exc:
+            return str(exc)
+
+    log = RewriteLog(settings.corpus_cache_path.with_name("rewrites.json"))
+    report = clean_corpus(
+        corpus_path,
+        standins=standins,
+        verify=verify if standins is not None else None,
+        log=log,
+        workers=workers,
+        retry=args.retry_rewrites,
+    )
+    if verifier is not None:
+        verifier.flush()
+    print(f"[*] cleaned {report.items} items at {corpus_path}")
+    print(f"    notebook syntax or paths fixed in {report.changed} items")
+    for fix, count in report.fixes.most_common():
+        print(f"      {fix}: {count}")
+    for outcome, count in sorted(report.rewrites.items()):
+        print(f"    stand-in rewrite ({outcome}): {count}")
+    print(f"    still reading a file that does not exist: {report.still_missing} items")
+    print(f"    still with a cell that does not parse: {report.unparsable} items")
+    return 0
+
+
+def _installed_packages(settings: Settings) -> frozenset[str]:
+    """Top-level names measured in this flavor's base image, if it was analyzed.
+
+    Corpus code runs in that image, so a package installed there is real
+    whatever its PyPI project is called. Empty when ``analyze`` has not run.
+    """
+    if not settings.metadata_path.exists():
+        return frozenset()
+    return frozenset(Metadata.load(settings.metadata_path).packages)
+
+
+def _prior_run(settings: Settings) -> tuple[Metadata | None, bool]:
+    """Find what an earlier run left that this one can build on, and whether to continue it.
+
+    An unfinished run of the same kind (the same number of timings per package) is
+    continued: its timings are kept. A finished metadata file is used only for its discovery
+    results, because its timings are measured again. Either is ignored, with the reason
+    printed, when it was measured in another image or with other package versions.
+    """
+    installed = installed_versions()
+
+    def usable(known: Metadata, where: Path) -> bool:
+        reason = incompatibility(known, base_image=settings.base_image, installed=installed)
+        if reason:
+            print(f"[*] not reusing {where}: {reason}")
+        return not reason
+
+    unfinished = partial_path(settings.metadata_path)
+    if unfinished.exists():
+        try:
+            known, samples = read_progress(unfinished)
+        except MetadataError as exc:
+            print(f"[*] not reusing {unfinished}: {exc}")
+        else:
+            if samples != settings.profile_samples:
+                print(
+                    f"[*] not continuing {unfinished}: it took {samples} timing(s) per package "
+                    f"and this run takes {settings.profile_samples}"
+                )
+            elif usable(known, unfinished):
+                print(
+                    f"[*] continuing {unfinished}: {len(known.packages)} packages already measured"
+                )
+                return known, True
+    if settings.metadata_path.exists():
+        try:
+            known = Metadata.load(settings.metadata_path)
+        except MetadataError as exc:
+            print(f"[*] not reusing {settings.metadata_path}: {exc}")
+        else:
+            if usable(known, settings.metadata_path):
+                print(
+                    f"[*] reusing what {settings.metadata_path} found for {len(known.packages)} "
+                    "packages; their timings are measured again"
+                )
+                return known, False
+    return None, False
+
+
+def _finished_discovery(settings: Settings) -> Metadata | None:
+    """The finished metadata file, for the discovery results of a run that continues a side file.
+
+    A side file holds only the packages that were measured, so it knows nothing about a name
+    that has not been measured yet. The finished file from the same environment does, and no
+    timing of it is used. ``None`` when there is no such file or it is unusable here.
+    """
+    if not settings.metadata_path.exists():
+        return None
+    try:
+        finished = Metadata.load(settings.metadata_path)
+    except MetadataError as exc:
+        print(f"[*] not reusing {settings.metadata_path}: {exc}")
+        return None
+    reason = incompatibility(
+        finished, base_image=settings.base_image, installed=installed_versions()
+    )
+    if reason:
+        print(f"[*] not reusing {settings.metadata_path}: {reason}")
+        return None
+    print(
+        f"[*] also reusing what {settings.metadata_path} found for {len(finished.packages)} "
+        "packages; none of its timings are used"
+    )
+    return finished
 
 
 def cmd_analyze(settings: Settings, args: argparse.Namespace) -> int:
@@ -85,7 +321,7 @@ def cmd_analyze(settings: Settings, args: argparse.Namespace) -> int:
     ``installed_packages()`` alone only ever names top-level packages -- it
     can never surface a specific dotted import like ``sklearn.svm``, since
     nothing else would ask to resolve or measure one. The corpus's raw
-    ``imports`` are exactly those candidates (see ``Request.imports``), so
+    ``package:`` resources are exactly those candidates (see ``CorpusItem.imports``), so
     both are measured together: the base image's own universe (a checkpoint
     restores into the base image, not into whatever a sample of requests
     happens to reference, so the planner needs a real number for all of it,
@@ -93,15 +329,35 @@ def cmd_analyze(settings: Settings, args: argparse.Namespace) -> int:
     references. Run this wherever that base image's packages are actually
     importable (see ``installed_packages``).
     """
-    packages = set(installed_packages())
-    if settings.corpus_path.exists():
+    finished: Metadata | None = None
+    requests_using: Counter[str] = Counter()
+    if args.only_known:
+        finished = _finished_discovery(settings)
+        if finished is None:
+            msg = (
+                f"--only-known needs the finished {settings.metadata_path}, measured in this "
+                "image with these package versions"
+            )
+            raise MetadataError(msg)
+        packages = set(finished.packages)
+        print(
+            f"[*] walking only the {len(packages)} names in {settings.metadata_path}, not the "
+            "installed packages or the corpus"
+        )
+    else:
+        packages = set(installed_packages())
+    if not args.only_known and settings.corpus_path.exists():
         corpus = Corpus.load(settings.corpus_path)
-        for request in corpus:
-            packages.update(request.imports)
+        for item in corpus:
+            packages.update(item.imports)
+            requests_using.update(set(item.imports))
 
     exclude = list(args.exclude or ())
     if exclude:
         print(f"[*] excluding: {', '.join(exclude)}")
+    defer = list(args.defer or ())
+    if defer:
+        print(f"[*] measuring last: {', '.join(defer)}")
     print(f"[*] analysing {len(packages)} candidate imports in this environment")
 
     def progress(name: str, facts: object) -> None:
@@ -119,24 +375,68 @@ def cmd_analyze(settings: Settings, args: argparse.Namespace) -> int:
                 f"{getattr(facts, 'import_time', 0.0):.3f} s"
             )
 
-    metadata = analyze(packages, exclude=exclude, on_progress=progress)
+    dropper = KernelCacheDropper(settings.drop_caches_file)
+    # Fail now, not partway through a run that takes hours.
+    dropper.check()
+    cold = ColdProfile(dropper, settings.profile_samples)
+    print(
+        f"[*] the file cache is emptied before each of {settings.profile_samples} timings "
+        "per import, and the median is kept"
+    )
+
+    known, keep_timings = (None, False) if args.fresh else _prior_run(settings)
+    discovery = None
+    if keep_timings:
+        discovery = finished if finished is not None else _finished_discovery(settings)
+    # Each package is appended to a side file as soon as it is measured, so a stop loses at
+    # most the package that was being measured.
+    journal = ProgressJournal(
+        partial_path(settings.metadata_path),
+        samples=settings.profile_samples,
+        base_image=settings.base_image,
+        installed=installed_versions(),
+        resume=keep_timings,
+    )
+    try:
+        metadata = replace(
+            analyze(
+                packages,
+                exclude=exclude,
+                on_progress=progress,
+                cold=cold,
+                known=known,
+                keep_timings=keep_timings,
+                discovery=discovery,
+                journal=journal,
+                priority=requests_using,
+                defer=defer,
+            ),
+            base_image=settings.base_image,
+        )
+    except BaseException:
+        # Leave the side file for the next run to continue from.
+        journal.close()
+        raise
 
     settings.metadata_path.parent.mkdir(parents=True, exist_ok=True)
     settings.metadata_path.write_text(json.dumps(metadata.to_json(), indent=2) + "\n")
+    journal.remove()
 
     usable = sum(1 for f in metadata.packages.values() if f.usable)
     print(f"[*] {usable}/{len(metadata)} packages measured -> {settings.metadata_path}")
+    print(f"[*] versions recorded for {len(metadata.distributions)} distributions")
+    print(f"[*] measured in {settings.base_image or 'an image that was not named'}")
     return 0
 
 
-def cmd_plan(settings: Settings, args: argparse.Namespace) -> int:
-    """Choose checkpoint contents and write the sandbox spec."""
+def _plan(settings: Settings) -> list[CheckpointPlan]:
+    """Run the planner, then write the plan and the distributions it needs."""
     corpus = Corpus.load(settings.corpus_path)
     metadata = Metadata.load(settings.metadata_path)
 
     print(f"[*] planning over {len(corpus)} requests and {len(metadata)} packages")
-    for category, count in list(corpus.category_counts().items())[:5]:
-        print(f"    {category}: {count}")
+    for domain, count in list(corpus.domain_counts().items())[:5]:
+        print(f"    {domain}: {count}")
 
     planner = build_planner(settings.planner, settings.alpha)
     plans = planner.plan(
@@ -159,6 +459,39 @@ def cmd_plan(settings: Settings, args: argparse.Namespace) -> int:
     write_plan(settings.plan_path, [p.to_json() for p in plans])
     print(f"[*] plan written to {settings.plan_path}")
 
+    # What a rootfs built from a minimal base has to install for these imports to
+    # work. Written for any planner, since it only reads the plan.
+    distributions = distributions_for(plans, metadata)
+    write_requirements(settings.requirements_path, requirement_lines(distributions, metadata))
+    print(
+        f"[*] {len(distributions)} distributions for the rootfs written to "
+        f"{settings.requirements_path}"
+    )
+    return list(plans)
+
+
+def _reuse_plan(settings: Settings) -> list[CheckpointPlan]:
+    """Read the plan an earlier `plan` run wrote, instead of planning again.
+
+    The planner, the corpus and the planner settings are not consulted: the file is
+    the plan. Nothing is written back, so the file (and the rootfs-requirements.txt
+    that was derived from it) stays exactly as the earlier run left it.
+    """
+    if not settings.plan_path.is_file():
+        msg = f"no plan at {settings.plan_path} to reuse; run `readie-pipeline plan` first"
+        raise ConfigError(msg)
+    plans = [CheckpointPlan.from_json(e) for e in json.loads(settings.plan_path.read_text())]
+    print(f"[*] reusing the {len(plans)} checkpoints planned in {settings.plan_path}")
+    return plans
+
+
+def cmd_plan(settings: Settings, args: argparse.Namespace) -> int:
+    """Choose checkpoint contents and write the sandbox spec."""
+    if getattr(args, "reuse_plan", False):
+        _reuse_plan(settings)
+    else:
+        _plan(settings)
+
     if not args.no_spec:
         # Needs the ocispec binary and the rootfs, so --no-spec is what lets the
         # planning stage run anywhere -- including in a unit test.
@@ -166,6 +499,15 @@ def cmd_plan(settings: Settings, args: argparse.Namespace) -> int:
         settings.fingerprint_path.parent.mkdir(parents=True, exist_ok=True)
         settings.fingerprint_path.write_text(fingerprint + "\n")
         print(f"[*] spec fingerprint {fingerprint}")
+
+    # Beside the plan, so the host can see which of the plan's distributions the image
+    # build could not install. Nothing happens where there is no rootfs (a host `plan`).
+    skipped = record_skipped(settings.rootfs_path, settings.skipped_path)
+    if skipped:
+        print(
+            f"[!] {len(skipped)} distributions did not install into the rootfs "
+            f"(listed in {settings.skipped_path}): {', '.join(skipped)}"
+        )
 
     return 0
 
@@ -185,9 +527,10 @@ def cmd_build(settings: Settings, args: argparse.Namespace) -> int:
         else:
             item.unlink()
 
-    plans = [CheckpointPlan()] + [
-        CheckpointPlan.from_json(e) for e in json.loads(settings.plan_path.read_text())
-    ]
+    plans = [CheckpointPlan.from_json(e) for e in json.loads(settings.plan_path.read_text())]
+    if settings.planner != "fixed":
+        plans.append(CheckpointPlan())
+
     fingerprint = settings.fingerprint_path.read_text().strip()
     version = runsc_version(settings.runsc_binary)
     metadata = Metadata.load(settings.metadata_path)
@@ -253,14 +596,25 @@ def cmd_build(settings: Settings, args: argparse.Namespace) -> int:
     # cost itself, discarded here since it never affects which checkpoint
     # the router or planner ends up choosing (the same constant added to
     # every candidate never changes an argmin).
-    computed_alpha = round(float(np.polyfit(sizes_mb, restore_times, 1)[0]), ALPHA_PRECISION)
+    computed_alpha = settings.alpha
+    try:
+        if len(plans) > 0:
+            computed_alpha = round(
+                float(np.polyfit(sizes_mb, restore_times, 1)[0]), ALPHA_PRECISION
+            )
+    except np.linalg.LinAlgError as exc:
+        msg = f"cannot compute alpha from {len(sizes_mb)} checkpoints: {exc}"
+        print(f"[!] {msg}; using configured alpha {computed_alpha}")
     drift = computed_alpha - settings.alpha
     print(
         f"\n[*] planned alpha value: {settings.alpha}, "
         f"computed alpha: {computed_alpha}, drift: {drift}"
     )
     # The catalogue the router selects from: every measured item's cost plus each
-    # checkpoint's contents and precomputed size term.
+    # checkpoint's contents and precomputed size term. The metadata may have been
+    # measured in a different image than the rootfs the sandbox runs, so the
+    # catalogue only ports what that rootfs provides (same discovery as `analyze`).
+    inventory = discover_rootfs_inventory(settings.rootfs_path, settings.rootfs_pythonpath)
     write_catalogue(
         settings.catalogue_path,
         build_catalogue(
@@ -268,6 +622,7 @@ def cmd_build(settings: Settings, args: argparse.Namespace) -> int:
             alpha=computed_alpha,
             metadata=metadata,
             entries=entries,
+            inventory=inventory,
         ),
     )
 
@@ -294,8 +649,13 @@ def cmd_capture(settings: Settings, args: argparse.Namespace) -> int:
 # ---------------------------------------------------------------------------
 def add_planner_flags(parser: argparse.ArgumentParser) -> None:
     """Attach the planner's knobs, shared by `plan` and `capture`."""
-    parser.add_argument("--planner", choices=("greedy", "fixed"), help="selection strategy")
+    parser.add_argument("--planner", choices=PLANNER_NAMES, help="selection strategy")
     parser.add_argument("--max-checkpoints", type=int, help="how many checkpoints to plan")
+    parser.add_argument(
+        "--reuse-plan",
+        action="store_true",
+        help="skip planning and use the checkpoints.json an earlier `plan` run wrote",
+    )
     parser.add_argument(
         "--size-budget-mb", type=float, help="total size budget across all checkpoints, in MB"
     )
@@ -316,13 +676,53 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub = parser.add_subparsers(dest="command", required=True)
 
-    corpus = sub.add_parser("corpus", help="generate request snippets with a hosted model")
-    corpus.add_argument("--category", action="append", help="restrict to a category; repeatable")
+    corpus = sub.add_parser(
+        "corpus",
+        help="build the corpus for FLAVOR from Kaggle, Hugging Face and the hosted model",
+    )
+    corpus.add_argument("--total", type=int, help="new items to append to the corpus")
     corpus.add_argument(
-        "--reparse",
+        "--source",
+        action="append",
+        choices=[s.value for s in Source],
+        help="restrict to a source; repeatable",
+    )
+    corpus.add_argument("--domain", action="append", help="restrict to a domain; repeatable")
+    corpus.add_argument(
+        "--dry-run", action="store_true", help="print the planned mix and fetch nothing"
+    )
+    corpus.add_argument(
+        "--output",
+        type=Path,
+        help="the corpus file to read and write instead of data/datasets/<flavor>.json; "
+        "this is how an eval set is generated",
+    )
+    corpus.add_argument(
+        "--exclude",
+        action="append",
+        type=Path,
+        help="a corpus file whose items nothing added may repeat; repeatable",
+    )
+    corpus.add_argument(
+        "--clean",
         action="store_true",
-        help="re-derive every request's imports/datasets/models/tokenizers from its "
-        "already-generated code, without calling the model again",
+        help="make the items of an existing corpus runnable, in place: notebook syntax, "
+        "Kaggle folders, and stand-in data for reads of files that do not exist",
+    )
+    corpus.add_argument(
+        "--no-rewrite",
+        action="store_true",
+        help="skip the model rewrite of missing-file reads, for --clean and for generation",
+    )
+    corpus.add_argument(
+        "--retry-rewrites",
+        action="store_true",
+        help="with --clean, offer the model the items it already failed to rewrite again",
+    )
+    corpus.add_argument(
+        "--revalidate",
+        action="store_true",
+        help="re-verify every resource in the existing corpus and drop items that fail",
     )
     corpus.set_defaults(handler=cmd_corpus)
 
@@ -334,6 +734,23 @@ def build_parser() -> argparse.ArgumentParser:
         "--exclude",
         action="append",
         help="skip a package, and everything under it; repeatable",
+    )
+    analyze_cmd.add_argument(
+        "--defer",
+        action="append",
+        help="measure a package, and everything under it, after all others; repeatable. "
+        "The rest are measured most-used first, by the number of corpus requests that use them",
+    )
+    analyze_cmd.add_argument(
+        "--only-known",
+        action="store_true",
+        help="walk only the names in the finished metadata file, and not the installed "
+        "packages or the corpus's imports; how to finish what an earlier run did not reach",
+    )
+    analyze_cmd.add_argument(
+        "--fresh",
+        action="store_true",
+        help="ignore an unfinished run and the earlier metadata, and measure everything again",
     )
     analyze_cmd.set_defaults(handler=cmd_analyze)
 

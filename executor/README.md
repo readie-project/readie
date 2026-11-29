@@ -53,7 +53,7 @@ The protocol is at version 3. The worker dials, and the executor is the server.
 ```
 message:   ([8-byte big-endian length][chunk])* [8 zero bytes]
 
-request:   one message, the cloudpickle of {func, args, kwargs, packages}
+request:   one message, the cloudpickle of {func, args, kwargs}
 response:  one message, the cloudpickle of a result envelope
            one message, bounded JSON telemetry (worker-only)
 
@@ -62,11 +62,11 @@ envelope = {"ok": True,  "value": <return value>, "output": [str, ...]}
             "output": [str, ...]}
 ```
 
-`packages` is optional and defaults to empty. It holds PyPI requirement specs
-that the executor installs with `uv pip install` before it invokes `func`. The
-specs travel with the call instead of through a separate channel, so a client
-that never sends them still decodes correctly. `output` holds text captured from
-the function's stdout and stderr, plus the package install log.
+The executor does not install packages. The router validates a request's
+packages and the worker installs them in the sandbox, with `uv pip install`,
+before it sends the request, so the call finds them already importable. A
+`packages` key in the pickle from an older client is ignored. `output` holds
+text captured from the function's stdout and stderr.
 
 A sender splits a message into chunks so that it can stream without knowing the
 total size. The worker relays request bytes directly from a gRPC stream and
@@ -94,8 +94,10 @@ length prefix large enough to exhaust memory.
 After sending the complete result, the executor sends a JSON timing message of
 at most 8 KiB. It contains `start_time_unix_ns`, monotonic `duration_ns`, an
 `outcome`, and up to seven `phases`. Each phase has `phase`, `start_offset_ns`,
-`duration_ns`, and `outcome`. The fixed phase names are `receive`, `decode`,
-`dns`, `install`, `invoke`, `serialize`, and `send`; phases not reached are absent.
+`duration_ns`, and `outcome`. The executor emits `receive`, `decode`, `dns`,
+`invoke`, `serialize`, and `send`; phases not reached are absent. The worker still
+recognizes `install` in a trailer, but installation now happens before the
+executor receives the request.
 Outcomes are `success` or `<phase>_error`. A serialization fallback remains a
 `serialize_error` even when its failure envelope travels successfully.
 

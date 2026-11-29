@@ -16,10 +16,10 @@ import (
 
 	"github.com/joho/godotenv"
 
-	"github.com/illinoisdata/readie/worker/internal/app"
-	"github.com/illinoisdata/readie/worker/internal/config"
-	"github.com/illinoisdata/readie/worker/internal/logging"
-	"github.com/illinoisdata/readie/worker/internal/telemetry"
+	"github.com/readie-project/readie/worker/internal/app"
+	"github.com/readie-project/readie/worker/internal/config"
+	"github.com/readie-project/readie/worker/internal/logging"
+	"github.com/readie-project/readie/worker/internal/telemetry"
 )
 
 func main() {

@@ -4,11 +4,17 @@ import type * as Preset from '@docusaurus/preset-classic';
 
 // This runs in Node.js - Don't use client-side code here (browser APIs, JSX...)
 
-const repoUrl = 'https://github.com/illinoisdata/readie';
+const repoUrl = 'https://github.com/readie-project/readie';
+
+// The tagline, which is also the description of every page that sets none of its own (each doc
+// sets one in its front matter). The landing page shows it under the title, and link previews
+// of the landing page show it as their description.
+const siteDescription =
+  'Secure sandboxes with optimized startup and import times for AI agents and running Python code remotely.';
 
 const config: Config = {
   title: 'Readie',
-  tagline: 'Rapid code execution for Python via adaptive checkpointed environments',
+  tagline: siteDescription,
   favicon: 'img/favicon.ico',
   headTags: [
     // Browsers that support SVG icons use the logo directly; the .ico above is the fallback.
@@ -26,12 +32,13 @@ const config: Config = {
   baseUrl: '/',
   trailingSlash: false,
 
-  organizationName: 'illinoisdata',
+  organizationName: 'readie-project',
   projectName: 'readie',
 
   // The playground service the playground on the landing page posts to. Empty disables the Run button.
   customFields: {
     playgroundUrl: process.env.PLAYGROUND_URL ?? '',
+    repoUrl,
   },
 
   onBrokenLinks: 'throw',
@@ -76,6 +83,14 @@ const config: Config = {
           showLastUpdateTime: true,
         },
         blog: false,
+        // Every page is listed with the date its source last changed. The weekly change
+        // frequency and the flat priority that Docusaurus writes by default say nothing to
+        // search engines, so they are left out.
+        sitemap: {
+          lastmod: 'date',
+          changefreq: null,
+          priority: null,
+        },
         theme: {
           customCss: './src/css/custom.css',
         },
@@ -84,14 +99,27 @@ const config: Config = {
   ],
 
   themeConfig: {
+    // The card that link previews show (Open Graph and Twitter). Its source is
+    // tools/social-card.html.
+    image: 'img/social-card.png',
+    metadata: [
+      {name: 'description', content: siteDescription},
+      {property: 'og:site_name', content: 'Readie'},
+      {property: 'og:type', content: 'website'},
+      {property: 'og:image:width', content: '1200'},
+      {property: 'og:image:height', content: '630'},
+      {property: 'og:image:alt', content: `Readie | ${siteDescription}`},
+      {name: 'twitter:image:alt', content: `Readie | ${siteDescription}`},
+    ],
     colorMode: {
       respectPrefersColorScheme: true,
     },
     navbar: {
-      title: 'Readie',
+      // The wordmark carries the name, so the navbar has no separate text title.
       logo: {
-        alt: 'Readie logo',
-        src: 'img/logo.svg',
+        alt: 'Readie',
+        src: 'img/wordmark.svg',
+        srcDark: 'img/wordmark-dark.svg',
       },
       items: [
         {type: 'docSidebar', sidebarId: 'gettingStarted', position: 'right', label: 'Get started'},
@@ -118,6 +146,7 @@ const config: Config = {
         {label: 'Playground', to: '/#playground'},
         {label: 'Contribute', to: '/docs/contributing/setup'},
         {label: 'Security', to: '/docs/architecture/security'},
+        {label: 'Privacy', to: '/privacy'},
         {label: 'PyPI', href: 'https://pypi.org/project/readie'},
         {label: 'GitHub', href: repoUrl},
       ],

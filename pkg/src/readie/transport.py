@@ -55,6 +55,8 @@ class Transport(Protocol):
         on_log: Callable[[str], None] | None,
         gpu: bool = False,
         disable_optimized_execution: bool = False,
+        packages: tuple[str, ...] = (),
+        checkpoint_id: str = "",
     ) -> Outcome:
         """Run one call to completion."""
         ...
@@ -79,6 +81,8 @@ class AsyncTransport(Protocol):
         on_log: Callable[[str], None] | None,
         gpu: bool = False,
         disable_optimized_execution: bool = False,
+        packages: tuple[str, ...] = (),
+        checkpoint_id: str = "",
     ) -> Outcome:
         """Run one call to completion."""
         ...
@@ -114,6 +118,8 @@ class GrpcTransport:
         on_log: Callable[[str], None] | None,
         gpu: bool = False,
         disable_optimized_execution: bool = False,
+        packages: tuple[str, ...] = (),
+        checkpoint_id: str = "",
     ) -> Outcome:
         """Stream the call to the router and assemble the response."""
         stub = proxy_pb2_grpc.ProxyServiceStub(self._channels.get())
@@ -125,6 +131,8 @@ class GrpcTransport:
             budgets,
             gpu=gpu,
             disable_optimized_execution=disable_optimized_execution,
+            packages=packages,
+            checkpoint_id=checkpoint_id,
             client_reports=self._settings.client_reports and self._on_report_token is not None,
         )
 
@@ -183,6 +191,8 @@ class AsyncGrpcTransport:
         on_log: Callable[[str], None] | None,
         gpu: bool = False,
         disable_optimized_execution: bool = False,
+        packages: tuple[str, ...] = (),
+        checkpoint_id: str = "",
     ) -> Outcome:
         """Stream the call to the router and assemble the response."""
         stub = proxy_pb2_grpc.ProxyServiceStub(self._channels.get())
@@ -198,6 +208,8 @@ class AsyncGrpcTransport:
             budgets,
             gpu=gpu,
             disable_optimized_execution=disable_optimized_execution,
+            packages=packages,
+            checkpoint_id=checkpoint_id,
             client_reports=self._settings.client_reports and self._on_report_token is not None,
         )
 

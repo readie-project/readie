@@ -1,13 +1,16 @@
 import type {CSSProperties, ReactNode} from 'react';
 import clsx from 'clsx';
+import Head from '@docusaurus/Head';
 import Link from '@docusaurus/Link';
 import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
-import useBaseUrl from '@docusaurus/useBaseUrl';
 import useBrokenLinks from '@docusaurus/useBrokenLinks';
 import Layout from '@theme/Layout';
 import Heading from '@theme/Heading';
 import CodeBlock from '@theme/CodeBlock';
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
 import Playground from '../components/Playground';
+import Wordmark from '../components/Wordmark';
 
 import styles from './index.module.css';
 
@@ -120,32 +123,65 @@ print(pass_probability(rows, 3.5))  # about 0.5`;
 
 const sections: [string, string, string][] = [
   ['Get started', '/docs/getting-started/quickstart', 'Install the client and run a first function.'],
-  ['Guides', '/docs/guides/configure', 'Tune calls, look up the SDK and its errors, and fix problems.'],
+  ['Guides', '/docs/guides/http-execution', 'Run code over HTTP or from Claude, tune calls, look up the SDK and its errors, and fix problems.'],
   ['Concepts', '/docs/concepts/cold-starts-and-restore', 'Cold starts, checkpoints, sandboxes and sessions.'],
   ['Architecture', '/docs/architecture/overview', 'The router, workers, executor and pipeline, and how a call travels.'],
   ['Contribute', '/docs/contributing/setup', 'Set up a development environment and run the stack.'],
 ];
 
-function Hero(): ReactNode {
-  const {siteConfig} = useDocusaurusContext();
+
+// The first thing a visitor can run: one request, no install. It matches the example in the
+// HTTP execution guide, with the JSON body spread over lines and the endpoint last.
+const curlExample = `curl -N \\
+  -H 'Content-Type: application/json' \\
+  -d '{
+    "code": "print(\\"Hello from Readie\\")"
+  }' \\
+  'https://run.readie.org'`;
+
+// The same greeting with the Python client.
+const pythonExample = `# pip install readie
+from readie import remote
+
+
+@remote
+def say_hello(name):
+    return f"Hello from {name}"
+
+
+print(say_hello("Readie"))`;
+
+function Hero({description}: {description: string}): ReactNode {
   return (
     <header className={styles.hero}>
-      <div className={clsx('container', styles.heroInner)}>
-        <img className={styles.mark} src={useBaseUrl('/img/logo.svg')} alt="" width={88} height={88} />
-        <Heading as="h1" className={styles.title}>
-          {siteConfig.title}
-        </Heading>
-        <p className={styles.tagline}>{siteConfig.tagline}</p>
-        <div className={styles.install}>
-          <CodeBlock language="bash">pip install readie</CodeBlock>
+      <div className={clsx('container', styles.wide, styles.heroInner)}>
+        <div className={styles.heroText}>
+          {/* The wordmark is the page's visible title, and plays its intro once on load. The
+              hidden text gives the heading its name for crawlers and screen readers. */}
+          <Heading as="h1" className={styles.title}>
+            <span className={styles.visuallyHidden}>Readie</span>
+            <Wordmark animated decorative className={styles.wordmark} />
+          </Heading>
+          <p className={styles.tagline}>{description}</p>
+          <div className={styles.actions}>
+            <Link className={clsx("button button--primary", styles.cta)} to="/docs/getting-started/quickstart">
+              Quickstart
+            </Link>
+            <Link className={clsx("button button--secondary", styles.cta)} to="/#playground">
+              Try Readie
+            </Link>
+          </div>
         </div>
-        <div className={styles.actions}>
-          <Link className={clsx("button button--primary", styles.cta)} to="/docs/getting-started/quickstart">
-            Quickstart
-          </Link>
-          <Link className={clsx("button button--secondary", styles.cta)} to="/#playground">
-            Try Readie
-          </Link>
+        {/* Two ways to run code: one request with no install, or the Python client. */}
+        <div className={styles.heroCode}>
+          <Tabs>
+            <TabItem value="http" label="HTTP" default>
+              <CodeBlock language="bash">{curlExample}</CodeBlock>
+            </TabItem>
+            <TabItem value="python" label="Python">
+              <CodeBlock language="python">{pythonExample}</CodeBlock>
+            </TabItem>
+          </Tabs>
         </div>
       </div>
     </header>
@@ -221,11 +257,63 @@ function Documentation(): ReactNode {
   );
 }
 
+// Structured data for search engines: the project, the site, and the Python client.
+function structuredData(siteUrl: string, description: string, repoUrl: string): object {
+  const home = `${siteUrl}/`;
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'Organization',
+        '@id': `${home}#organization`,
+        name: 'Readie',
+        url: home,
+        logo: `${siteUrl}/img/logo-512.png`,
+        sameAs: [repoUrl, 'https://pypi.org/project/readie'],
+      },
+      {
+        '@type': 'WebSite',
+        '@id': `${home}#website`,
+        name: 'Readie',
+        url: home,
+        description,
+        inLanguage: 'en',
+        publisher: {'@id': `${home}#organization`},
+      },
+      {
+        '@type': 'SoftwareApplication',
+        '@id': `${home}#software`,
+        name: 'Readie',
+        description,
+        url: home,
+        applicationCategory: 'DeveloperApplication',
+        softwareRequirements: 'Python 3.12',
+        downloadUrl: 'https://pypi.org/project/readie',
+        license: 'https://www.apache.org/licenses/LICENSE-2.0',
+        image: `${siteUrl}/img/social-card.png`,
+        publisher: {'@id': `${home}#organization`},
+      },
+    ],
+  };
+}
+
 export default function Home(): ReactNode {
   const {siteConfig} = useDocusaurusContext();
+  const description = siteConfig.tagline;
+  const repoUrl = String(siteConfig.customFields?.repoUrl ?? '');
+  // The layout puts a given title before the site name, so the home page sets its own: the
+  // site name alone.
+  const title = siteConfig.title;
   return (
-    <Layout description={siteConfig.tagline}>
-      <Hero />
+    <Layout description={description} wrapperClassName="landing-page">
+      <Head>
+        <title>{title}</title>
+        <meta property="og:title" content={title} />
+        <script type="application/ld+json">
+          {JSON.stringify(structuredData(siteConfig.url, description, repoUrl))}
+        </script>
+      </Head>
+      <Hero description={description} />
       <main>
         <HowItWorks />
         <TryIt />

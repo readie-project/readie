@@ -157,6 +157,7 @@ class Client:
         gpu: bool = False,
         packages: tuple[str, ...] = (),
         disable_optimized_execution: bool = False,
+        checkpoint_id: str = "",
     ) -> Any:
         """Execute ``func`` remotely and return its result.
 
@@ -167,7 +168,7 @@ class Client:
             self._reporter.time_call() if self._reporter is not None else nullcontext() as call_info
         ):
             _reject_running_loop()
-            ref, payload, imports = self._prepare(func, args, kwargs, session, packages)
+            ref, payload, imports = self._prepare(func, args, kwargs, session)
             if self._reporter is not None:
                 self._reporter.register_call(ref, call_info)
             outcome = self._transport.execute(
@@ -177,6 +178,8 @@ class Client:
                 budgets,
                 gpu=gpu,
                 disable_optimized_execution=disable_optimized_execution,
+                packages=packages,
+                checkpoint_id=checkpoint_id,
                 timeout=self._deadline(timeout),
                 on_log=self._on_log(),
             )
@@ -194,12 +197,13 @@ class Client:
         gpu: bool = False,
         packages: tuple[str, ...] = (),
         disable_optimized_execution: bool = False,
+        checkpoint_id: str = "",
     ) -> Any:
         """Execute ``func`` remotely and return its result, without blocking."""
         with (
             self._reporter.time_call() if self._reporter is not None else nullcontext() as call_info
         ):
-            ref, payload, imports = self._prepare(func, args, kwargs, session, packages)
+            ref, payload, imports = self._prepare(func, args, kwargs, session)
             if self._reporter is not None:
                 self._reporter.register_call(ref, call_info)
             outcome = await self._async_transport.execute(
@@ -209,6 +213,8 @@ class Client:
                 budgets,
                 gpu=gpu,
                 disable_optimized_execution=disable_optimized_execution,
+                packages=packages,
+                checkpoint_id=checkpoint_id,
                 timeout=self._deadline(timeout),
                 on_log=self._on_log(),
             )
@@ -269,7 +275,6 @@ class Client:
         args: Sequence[Any],
         kwargs: Mapping[str, Any] | None,
         session: Session | None,
-        packages: tuple[str, ...] = (),
     ) -> tuple[CallRef, bytes, tuple[str, ...]]:
         self._check_open()
         if session is not None:
@@ -282,7 +287,7 @@ class Client:
         # going to be resumed anyway.
         session_id = session.id if session is not None else ""
         ref = CallRef(request_id=new_request_id(), session_id=session_id)
-        payload = self._codec.encode_call(func, args, kwargs or {}, packages)
+        payload = self._codec.encode_call(func, args, kwargs or {})
         imports = extract_imports(func)
         return ref, payload, imports
 

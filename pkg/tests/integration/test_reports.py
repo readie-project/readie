@@ -32,10 +32,14 @@ async def reporting_client(harness, monkeypatch):
 
 @pytest.mark.parametrize("blocking", [False, True])
 async def test_both_transports_report_completed_calls(harness, reporting_client, blocking):
+    options = {"packages": ("numpy==2.0",), "checkpoint_id": "cp-test"}
     if blocking:
-        assert await asyncio.to_thread(reporting_client.call, add, (2, 3)) == 5
+        assert await asyncio.to_thread(reporting_client.call, add, (2, 3), **options) == 5
     else:
-        assert await reporting_client.acall(add, (2, 3)) == 5
+        assert await reporting_client.acall(add, (2, 3), **options) == 5
+    config = harness.router.headers[0].config
+    assert list(config.packages) == ["numpy==2.0"]
+    assert config.checkpoint_id == "cp-test"
     await wait_reports(harness)
     report = harness.router.reports[0]
     assert report.token in harness.router.report_tokens.values()

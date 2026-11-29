@@ -16,7 +16,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc/metadata"
 
-	pb "github.com/illinoisdata/readie/worker/proto"
+	pb "github.com/readie-project/readie/worker/proto"
 )
 
 func TestTracing_InjectedTracerFollowsRequestThroughWorkerAndRelease(t *testing.T) {

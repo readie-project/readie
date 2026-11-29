@@ -1,33 +1,25 @@
-"""Run one piece of visitor code on Readie twice, in parallel, and stream both.
-
-The two lanes differ only in ``disable_optimized_execution``: the ``optimized``
-lane uses checkpoint restore, the ``cold`` lane does not. Each lane builds the
-visitor's script into a ``@remote`` function (``userfn``) and calls it through the
-Readie client, as any user would.
-"""
+"""Stream one remote execution per request."""
 
 from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import AsyncGenerator, Callable
-from dataclasses import dataclass
-from enum import StrEnum
+import uuid
+from collections.abc import AsyncGenerator, Callable, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
-from readie import Client, ReadieError, RemoteExecutionError, RemoteFunction, Settings
-from readie.budget import build_budgets
+from readie import (
+    Client,
+    ReadieError,
+    RemoteExecutionError,
+    Session,
+    Settings,
+    remote,
+)
 
 from readie_playground import userfn
-from readie_playground.config import MEMORY
-
-
-class Lane(StrEnum):
-    """Which start path a run used."""
-
-    OPTIMIZED = "optimized"
-    COLD = "cold"
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,7 +27,6 @@ class Event:
     """One frame of the response stream."""
 
     kind: str  # "log" or "done"
-    lane: Lane
     text: str = ""
     ok: bool = True
     duration_s: float = 0.0
@@ -43,69 +34,94 @@ class Event:
     truncated: bool = False
 
 
+@dataclass(frozen=True, slots=True)
+class ExecutionOptions:
+    """What a request passes to the Readie remote function."""
+
+    remote: Mapping[str, Any] = field(default_factory=dict)
+    """Keyword arguments of ``readie.remote``, exactly as the request gave them."""
+
+
 class Backend(Protocol):
     """Where a run actually happens. The production implementation calls Readie."""
 
-    async def execute(self, code: str, *, cold: bool, on_log: Callable[[str], None]) -> None:
-        """Run ``code`` remotely, calling ``on_log`` with output as it arrives."""
+    async def execute(
+        self,
+        code: str,
+        *,
+        key: str,
+        options: ExecutionOptions,
+        on_log: Callable[[str], None],
+    ) -> None:
+        """Run ``code`` remotely with the request's ``remote`` arguments."""
         ...
 
 
 class ReadieBackend:
     """Calls Readie through the client, the way a user's script would."""
 
-    def __init__(self, settings: Settings, timeout_s: float, workdir: Path) -> None:
+    def __init__(self, settings: Settings, workdir: Path) -> None:
         self._settings = settings
-        self._timeout_s = timeout_s
         self._workdir = workdir
-        # Fixed budget: equal initial and maximum, no visitor control, no session.
-        self._budgets = build_budgets(memory=MEMORY, max_memory=MEMORY)
 
-    async def execute(self, code: str, *, cold: bool, on_log: Callable[[str], None]) -> None:
-        """Build the script into a function and call it. The log sink is per client."""
-        with userfn.loaded(code, self._workdir) as main:
+    async def execute(
+        self,
+        code: str,
+        *,
+        key: str,
+        options: ExecutionOptions,
+        on_log: Callable[[str], None],
+    ) -> None:
+        """Run ``code`` through ``readie.remote``, with the arguments as the caller sent them."""
+        arguments = dict(options.remote)
+        if arguments.get("session") is not None:
+            # The request carries a session id; ``remote`` takes a ``Session``.
+            arguments["session"] = Session(arguments["session"])
+        # Module semantics, in a namespace that lasts for the session, so requests that
+        # name the same session see each other's names.
+        with userfn.loaded_step(code, key, 0, self._workdir) as main:
             async with Client(self._settings, log_sink=on_log) as client:
-                remote_main = RemoteFunction(
-                    main,
-                    client=client,
-                    budgets=self._budgets,
-                    timeout=self._timeout_s,
-                    disable_optimized_execution=cold,
-                )
+                remote_main = remote(client=client, **arguments)(main)
                 await remote_main.aio()
 
 
 class Runner:
-    """Fans one request out to both lanes and merges their events."""
+    """Streams output and completion for one execution."""
 
-    def __init__(self, backend: Backend, max_output_chars: int) -> None:
+    def __init__(
+        self,
+        backend: Backend,
+        max_output_chars: int,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         self._backend = backend
         self._max_output = max_output_chars
+        self._clock = clock
 
-    async def stream(self, code: str) -> AsyncGenerator[Event, None]:
-        """Yield log and done events from both lanes as they happen."""
-        queue: asyncio.Queue[Event] = asyncio.Queue()
-        error = userfn.check(code)
+    async def stream(
+        self, code: str, options: ExecutionOptions | None = None
+    ) -> AsyncGenerator[Event, None]:
+        """Yield output followed by one completion event."""
+        options = options or ExecutionOptions()
+        error = userfn.check_step(code)
         if error is not None:
-            # Not valid Python: report it on both lanes without calling Readie.
-            for lane in Lane:
-                yield Event("done", lane, ok=False, error=error)
+            yield Event("done", ok=False, error=error)
             return
-        tasks = [asyncio.create_task(self._lane(code, lane, queue)) for lane in Lane]
+        queue: asyncio.Queue[Event] = asyncio.Queue()
+        task = asyncio.create_task(self._execute(code, queue, options))
         try:
-            remaining = len(tasks)
-            while remaining:
+            while True:
                 event = await queue.get()
-                if event.kind == "done":
-                    remaining -= 1
                 yield event
+                if event.kind == "done":
+                    break
         finally:
-            # Client went away or the generator closed: stop paying for both runs.
-            for task in tasks:
-                task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
 
-    async def _lane(self, code: str, lane: Lane, queue: asyncio.Queue[Event]) -> None:
+    async def _execute(
+        self, code: str, queue: asyncio.Queue[Event], options: ExecutionOptions
+    ) -> None:
         sent = 0
         truncated = False
 
@@ -119,12 +135,13 @@ class Runner:
                 truncated = True
             sent += len(text)
             if text:
-                queue.put_nowait(Event("log", lane, text=text))
+                queue.put_nowait(Event("log", text=text))
 
-        start = time.monotonic()
+        start = self._clock()
         ok, error = True, ""
         try:
-            await self._backend.execute(code, cold=lane is Lane.COLD, on_log=on_log)
+            key = options.remote.get("session") or uuid.uuid4().hex
+            await self._backend.execute(code, key=key, options=options, on_log=on_log)
         except asyncio.CancelledError:
             raise
         except RemoteExecutionError as exc:
@@ -136,9 +153,8 @@ class Runner:
         queue.put_nowait(
             Event(
                 "done",
-                lane,
                 ok=ok,
-                duration_s=round(time.monotonic() - start, 3),
+                duration_s=round(self._clock() - start, 3),
                 error=error,
                 truncated=truncated,
             )

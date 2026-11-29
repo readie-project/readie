@@ -13,6 +13,7 @@ dependencies = [
     "opentelemetry-api>=1.45.1",
     "opentelemetry-exporter-otlp-proto-grpc>=1.45.1",
     "opentelemetry-sdk>=1.45.1",
+    "packaging>=24.0",
     "protobuf>=6.0",
     "pydantic>=2.9",
     "pydantic-settings>=2.6",

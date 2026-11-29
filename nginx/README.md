@@ -59,8 +59,7 @@ publishes port `443`.
 
 `nginx/certs/server.crt` is committed to the repository. It is a certificate
 chain in PEM format, with four certificates. The leaf certificate is issued by
-Let's Encrypt for `readie.eastus.cloudapp.azure.com`, the hostname in
-`nginx.prod.conf`. The file contains no private key, so it is public
+Let's Encrypt for the hostnames in `nginx.prod.conf`. The file contains no private key, so it is public
 information. The matching `server.key` is ignored by `nginx/.gitignore` and
 must never be committed.
 
@@ -70,12 +69,48 @@ certificate. Let's Encrypt certificates expire after 90 days, so the file must
 be replaced on renewal, and a deployment under a different hostname must replace
 it with its own chain. The local configuration does not use it.
 
+## Hostnames
+
+`nginx.prod.conf` has two server blocks, and one certificate covers every hostname in them.
+
+| Hostname | Serves |
+| -------- | ------ |
+| `api.readie.org` | The gRPC router, `/healthz`, and `/playground/` |
+| `run.readie.org` | Only `POST /` (the execution endpoint), `/mcp` (the MCP server) and `/healthz`. Every other path returns 404, and the router is not reachable |
+
+`run.readie.org` forwards the root path to the `/run` route of the playground service, with the
+same rate limit, body cap and streaming settings as `/playground/`. The docs site uses it
+as its `PLAYGROUND_URL`.
+
+`run.readie.org` also forwards `/mcp` to the playground's MCP route, with the same rate-limit
+zone. Its read timeout is one hour, because a tool call sends its whole response when the
+execution ends. Its body cap is 64 KiB, which leaves room for the JSON-RPC message around
+the largest code that the service accepts.
+
 ## Playground route
 
 The configurations also forward `/playground/` to the playground service, when it is
 running, and keep every other path for gRPC. The playground itself calls the Readie server
 that the client uses by default, like any other client. See
-[`playground/README.md`](../playground/README.md).
+[`playground/README.md`](../playground/README.md) and the
+[HTTP execution guide](../docs/docs/guides/http-execution.md). `/playground/run` is limited per client
+address by NGINX (`limit_req`, a looser backstop to the service's own limit), with a body-size
+cap and streaming proxy settings. `/playground/mcp` has its own location in both
+configurations, with the settings of `run.readie.org/mcp`, because the general
+`/playground/` location has a read timeout of two minutes.
+The retired `/eval/run` route is no longer registered by the service.
+
+## Health route
+
+Both configurations answer `GET /healthz` (and `HEAD`) from NGINX itself with
+`200 {"status":"ok"}`, without reaching the router, and reject other methods with `405`.
+The route needs no authentication and allows cross-origin `GET`, so load balancers, uptime
+monitors and the docs site can call it. The docs site probes it every 30 seconds. The footer
+shows the result, and while the probe fails the playground shows a down notice in place of the
+code (see `docs/src/hooks/useServiceStatus.ts`). The probe address comes from the
+`PLAYGROUND_URL` build setting.
+Because the route answers from NGINX, it reports that the proxy is reachable, not that the
+router or the workers are healthy.
 
 ## Client-report route
 

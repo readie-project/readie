@@ -72,6 +72,11 @@ install` reaching PyPI) is the common case this project is built around. Set
   from a sandbox's egress. The network access exists to reach PyPI, and it is not
   a path back to the router (unauthenticated by default, see below) or to sibling
   containers.
+- Package requirements are validated by the router, not trusted from the client.
+  The router parses every `packages` entry as a PEP 508 requirement and rejects
+  anything else, which includes anything that could be read as a `uv` option
+  (such as `--index-url=...`). The worker then passes the entries to `uv` as
+  positional arguments after `--`, never through shell text.
 - A read-only shared rootfs with a per-sandbox copy-on-write overlay, so that one
   execution cannot alter what the next one starts from. The worker rejects an
   `all:` overlay, because it would hide the executor's socket, and any `:self`
@@ -173,24 +178,51 @@ Do not use these observations for billing or authoritative availability data.
 
 ### The playground service
 
-The docs playground (`playground/`) accepts visitor code over HTTPS, builds it into a
-`@remote` function in a generated module, and calls Readie through the client, as any
-user would. Importing that module runs only a decorator and a `def`; the visitor's
-statements run on Readie, in the worker's sandbox. The service still handles
+The docs playground (`playground/`) accepts visitor code over HTTPS, builds a
+wrapper in a generated module, and calls Readie through the client, as any user
+would. The wrapper stores visitor source as a string and executes it on Readie,
+in the worker's sandbox. The service still handles
 visitor-derived input, so it is contained:
 
 - It runs under gVisor (`runtime: runsc`) as a non-root user, with all capabilities
   dropped, no-new-privileges, a read-only root filesystem, a small `noexec` tmpfs, and
   pid and memory limits.
-- nginx is the only published container. It forwards `/playground/` to the service. The
+- nginx is the only published container. It forwards `/playground/` to the service, and
+  on `run.readie.org` forwards the root path to its `/run` route and `/mcp` to its MCP
+  route. That hostname serves nothing else, so it cannot reach the router. The
   service calls the Readie server that the client uses by default, over TLS, through that
   server's nginx like any other client. It sits on the normal compose network and has
   outbound network access, so a compromise could reach other hosts.
 - It holds a Readie token that only the playground uses, so a compromise exposes a
   token with no other use. Run the playground against a dedicated Readie server with
   `SANDBOX_NETWORK=none` on its workers where possible.
-- Readie has no quotas, so nginx (`limit_req`, body size) and the service (rate limit,
-  size, output and concurrency caps) add their own.
+- The public `/playground/run`, `/playground/mcp`, `run.readie.org` and `run.readie.org/mcp`
+  routes are rate limited per client address, by nginx
+  (`limit_req`, a looser backstop) and by the service (429 past the limit). It adds
+  no fixed execution memory budget or application concurrency cap. NGINX retains
+  its body-size cap and proxy timeout; the service retains code-size, output and
+  container memory limits. Worker
+  capacity accounting is separate from hard resource enforcement: Compose defaults
+  `SANDBOX_IGNORE_CGROUPS` to `true` for development compatibility. Configure cgroup
+  enforcement on hosts that require hard sandbox resource limits.
+- HTTP execution is anonymous and uses the service's Readie credentials. Router
+  authentication authenticates the service, not each HTTP caller. CORS restricts
+  browser access and does not authenticate requests from cURL or other clients.
+  Every request executes once and can select memory, timeouts,
+  packages, GPUs, sessions and checkpoints. Resource exhaustion remains possible;
+  use a dedicated backend for public traffic.
+- Sessions have caller-supplied identifiers and no per-caller ownership check.
+  Anyone who knows a session identifier can submit code to its interpreter. Do not
+  use sessions to separate mutually untrusted callers or put secrets in shared
+  sessions. The public SSE route cancels its backend tasks when the stream closes.
+- `/run` and the MCP tool `run_python` at `/mcp` are the only execution routes. Both pass
+  the same admission checks and share one rate limiter, so the MCP route accepts no
+  request that `/run` refuses. The MCP route is anonymous, as `/run` is: any agent can
+  connect to it, and the code that an agent sends runs with the service's Readie
+  credentials. Listing tools and creating session identifiers run no code and are not
+  rate limited by the service. The former `/eval/run`
+  route is removed, along with its special proxy rule and larger code-size setting. The
+  docs frontend performs comparisons with two independent `/run` requests.
 
 ## Non-vulnerabilities
 
@@ -204,8 +236,10 @@ visitor-derived input, so it is contained:
 
 ## Secrets
 
-`pipeline` reads `AZURE_API_KEY` and `AZURE_ENDPOINT` for corpus generation. It
-reads them from the environment or from a `.env` file, both of which are
-git-ignored, and never writes them to the corpus, the manifests, or a log line.
+`pipeline` reads `AZURE_API_KEY`, `AZURE_ENDPOINT`, `KAGGLE_API_TOKEN` and
+`HF_TOKEN` for corpus generation. It reads them from the environment or from a
+`.env` file, both of which are git-ignored, and never writes them to the corpus,
+the manifests, or a log line. Corpus generation downloads code from Kaggle and
+the Hugging Face Hub and parses it, but never executes it.
 Corpus generation is an offline authoring step and is not part of the serving
 path.

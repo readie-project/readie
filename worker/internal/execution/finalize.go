@@ -10,9 +10,9 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/illinoisdata/readie/worker/internal/container"
-	"github.com/illinoisdata/readie/worker/internal/executor"
-	"github.com/illinoisdata/readie/worker/internal/logging"
+	"github.com/readie-project/readie/worker/internal/container"
+	"github.com/readie-project/readie/worker/internal/executor"
+	"github.com/readie-project/readie/worker/internal/logging"
 )
 
 // FinalizationTimeout is the shutdown drain budget after the RPC server stops.
@@ -42,7 +42,7 @@ func (r *Runner) waitFinalization(ctx context.Context, id string) error {
 // finalize transfers socket ownership before Run returns. Only the completed
 // result path waits for transport completion; errors retain fail-safe cleanup.
 func (r *Runner) finalize(ctx context.Context, req Request, handle container.Handle, session *executor.Session,
-	outcome container.Outcome, collectTelemetry bool, start, end time.Time, attemptFinished <-chan struct{}, log *slog.Logger) {
+	outcome container.Outcome, resultComplete, collectTelemetry bool, start, end time.Time, attemptFinished <-chan struct{}, log *slog.Logger) {
 	// Drop the request body; retain correlation without live RPC cancellation.
 	ctx = context.WithoutCancel(ctx)
 	req.InitialPayload = nil
@@ -69,7 +69,9 @@ func (r *Runner) finalize(ctx context.Context, req Request, handle container.Han
 		// Even a faulty telemetry implementation must close and release.
 		defer r.release(ctx, req, handle, session, outcome, log)
 		<-attemptFinished
-		if outcome != container.OutcomeSuccess || session == nil {
+		// A failed install keeps the container reusable but sends no request to
+		// the executor, so there is no result or telemetry trailer to wait for.
+		if !resultComplete || session == nil {
 			return
 		}
 		if req.ResponseDone != nil {

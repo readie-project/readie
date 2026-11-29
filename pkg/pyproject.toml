@@ -1,8 +1,10 @@
 [project]
 name = "readie"
-version = "0.3.1"
-description = "Client SDK for running Python functions on Readie"
-readme = "README.md"
+version = "1.0.2"
+description = "Secure sandboxes with optimized startup and import times for AI agents and running Python code remotely."
+# PyPI shows README.pypi.md, a short page that points to the documentation. README.md is the
+# detailed page for readers of the repository.
+readme = "README.pypi.md"
 requires-python = "~=3.12.0"
 license = { text = "Apache-2.0" }
 
@@ -12,6 +14,12 @@ dependencies = [
     "packaging>=24.0",
     "protobuf>=6.0",
 ]
+
+[project.urls]
+Homepage = "https://readie.org"
+Documentation = "https://readie.org"
+Source = "https://github.com/readie-project/readie"
+Issues = "https://github.com/readie-project/readie/issues"
 
 [dependency-groups]
 dev = [

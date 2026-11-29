@@ -11,7 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/illinoisdata/readie/worker/internal/executor"
+	"github.com/readie-project/readie/worker/internal/executor"
 )
 
 func TestTelemetry_RejectsInvalidReports(t *testing.T) {

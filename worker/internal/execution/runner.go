@@ -14,10 +14,10 @@ import (
 	"go.opentelemetry.io/otel/trace/noop"
 	"golang.org/x/sync/errgroup"
 
-	"github.com/illinoisdata/readie/worker/internal/container"
-	"github.com/illinoisdata/readie/worker/internal/executor"
-	"github.com/illinoisdata/readie/worker/internal/logging"
-	"github.com/illinoisdata/readie/worker/internal/registry"
+	"github.com/readie-project/readie/worker/internal/container"
+	"github.com/readie-project/readie/worker/internal/executor"
+	"github.com/readie-project/readie/worker/internal/logging"
+	"github.com/readie-project/readie/worker/internal/registry"
 )
 
 // RunnerConfig tunes execution behaviour.
@@ -308,7 +308,7 @@ func (r *Runner) runOnce(ctx context.Context, req Request, src PayloadSource, si
 	outcome := container.OutcomeFailure
 	var session *executor.Session
 	defer func() {
-		r.finalize(ctx, req, handle, session, outcome, collectTelemetry, attemptStart, time.Now(), attemptFinished, log)
+		r.finalize(ctx, req, handle, session, outcome, runErr == nil, collectTelemetry, attemptStart, time.Now(), attemptFinished, log)
 	}()
 
 	// The router reads the scheduling decision off the first response, so the
@@ -325,6 +325,22 @@ func (r *Runner) runOnce(ctx context.Context, req Request, src PayloadSource, si
 	}
 	span.AddEvent("executor connected")
 	session = executor.NewSession(conn, r.cfg.SessionOptions, log)
+
+	// Packages go in after the executor's socket accepts a connection, which is the proof that the
+	// sandbox is running (starting one is asynchronous, so an exec straight after Acquire ran against
+	// a sandbox the runtime did not know yet), and before any of the request is sent, so the call
+	// finds them importable. The connection waits, idle, for the install: the executor sets no
+	// timeout on it and the session's deadlines apply to a write, not to the wait.
+	//
+	// A failed install leaves the container healthy, so it is released for reuse rather than
+	// destroyed: it would otherwise cost a session its warm state over a typo in a requirement. The
+	// finalizer hangs up on the executor, which stays available for the next call.
+	if installErr := r.installPackages(execCtx, handle, req.Packages, sink); installErr != nil {
+		if errors.Is(installErr, ErrPackageInstall) {
+			outcome = container.OutcomeSuccess
+		}
+		return Result{}, installErr
+	}
 
 	events := make(chan event, r.cfg.EventBuffer)
 
