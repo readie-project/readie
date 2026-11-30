@@ -148,10 +148,14 @@ class names, tracebacks, arguments, or results. Timing covers serialization,
 the remote call, result decoding, and output callbacks. It excludes the report
 upload and work outside `Client.call` or `Client.acall`.
 
-The built-in transports send reports in the background, only when the service
-provides a per-call report token. Custom transports and older services continue
-working without reports. Upload failures never change a result or exception.
-A bounded queue can drop reports, and process exit can lose pending reports.
+The built-in transports start reading the response without waiting for a report
+token. They can submit a report in the background if a token becomes available.
+Missing metadata or early cancellation can leave a call unreported. Custom
+transports and older services continue working without reports.
+
+A clock that runs far ahead of or behind the service, or a wall clock that moves
+backwards during a call, can cause the service to reject a report. A full queue
+or process exit can also lose reports. None of these changes a result or exception.
 Close the client to allow up to one second of draining; use `await client.aclose()`
 inside an event loop. Reports are diagnostic observations, not guaranteed records.
 

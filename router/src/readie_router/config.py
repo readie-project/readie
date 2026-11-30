@@ -99,6 +99,10 @@ class Settings(BaseSettings):
     client_report_ttl: float = Field(default=300.0, gt=0, allow_inf_nan=False)
     client_report_capacity: int = Field(default=10000, ge=0)
     client_report_max_duration: float = Field(default=86400.0, gt=0, allow_inf_nan=False)
+    #: Seconds a report's start may precede the router reading the request header.
+    client_report_start_window: float = Field(default=60.0, ge=0, allow_inf_nan=False)
+    #: Seconds a client's wall clock may differ from the router's.
+    client_report_clock_skew: float = Field(default=5.0, ge=0, allow_inf_nan=False)
 
     @field_validator("log_level", "log_format", mode="before")
     @classmethod

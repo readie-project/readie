@@ -12,9 +12,6 @@ MAX_TELEMETRY_BYTES = 8192
 TELEMETRY_TIMEOUT = 0.1
 
 
-# TODO: There is an essentially identical protocol in the client's _reports.py
-# There may be similar opportunities for reducing shared code. Investigate and
-# perhaps make a shared utilities module.
 class Clock(Protocol):
     """Wall-clock placement and monotonic elapsed time."""
 

@@ -130,7 +130,7 @@ READIE_ALPHA := 0.006
 .PHONY: all install protos protos-python protos-go protos-lint protos-fmt protos-breaking clean-protos \
         rootfs-requirements worker-base pipeline-image analyzer-image analyze capture worker-image generation clean-artifacts \
         router-% pkg-% executor-% pipeline-% playground-% worker-% lint type test help \
-		run-prod run-local shutdown \
+		run-prod run-local run-prod-instrumented run-local-instrumented shutdown \
         docs-install docs-tools docs-protos docs-build docs-start docs-serve
 
 all: protos lint type test ## Generate, check and test everything
@@ -444,6 +444,22 @@ run-local: ## Run the router and a worker in local mode
 	docker compose \
 	-f docker-compose.yml \
 	-f docker-compose.local.yml \
+	up -d --build
+
+# The observability override goes last. It adds the trace collector and needs
+# GRAFANA_OTLP_ENDPOINT and GRAFANA_OTLP_AUTH in the root .env.
+run-prod-instrumented: ## Run in production mode with trace export to Grafana
+	docker compose \
+	-f docker-compose.yml \
+	-f docker-compose.prod.yml \
+	-f docker-compose.observability.yml \
+	up -d --build
+
+run-local-instrumented: ## Run in local mode with trace export to Grafana
+	docker compose \
+	-f docker-compose.yml \
+	-f docker-compose.local.yml \
+	-f docker-compose.observability.yml \
 	up -d --build
 
 shutdown: ## Stop the router and worker containers

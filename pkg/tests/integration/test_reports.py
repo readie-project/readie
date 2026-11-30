@@ -8,7 +8,7 @@ import grpc
 import pytest
 import pytest_asyncio
 
-from readie import Client, RemoteExecutionError, Settings
+from readie import Client, RemoteExecutionError, RemoteTimeoutError, Settings
 from readie._proto import proxy_pb2 as pb
 from tests.fakes.router import RouterHarness
 
@@ -59,6 +59,25 @@ async def test_remote_errors_are_reported_without_private_exception_details(
     assert report.error == pb.CLIENT_REPORT_ERROR_REMOTE_EXECUTION
     assert b"secret" not in report.SerializeToString()
     assert b"PrivateType" not in report.SerializeToString()
+
+
+@pytest.mark.parametrize("blocking", [False, True])
+async def test_terminal_status_without_messages_reports_the_initial_token(
+    harness, reporting_client, blocking
+):
+    harness.router.abort_with = (grpc.StatusCode.DEADLINE_EXCEEDED, "router deadline")
+    execution = (
+        asyncio.to_thread(reporting_client.call, add, (2, 3))
+        if blocking
+        else reporting_client.acall(add, (2, 3))
+    )
+    with pytest.raises(RemoteTimeoutError, match="router deadline"):
+        await execution
+    await wait_reports(harness)
+    report = harness.router.reports[0]
+    assert report.token in harness.router.report_tokens.values()
+    assert report.outcome == pb.CLIENT_REPORT_OUTCOME_ERROR
+    assert report.error == pb.CLIENT_REPORT_ERROR_TIMEOUT
 
 
 async def test_slow_uploads_do_not_delay_results(harness, reporting_client):

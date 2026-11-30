@@ -82,7 +82,12 @@ func (f *fakeContainers) Acquire(_ context.Context, req container.AcquireRequest
 	if f.acquireErr != nil {
 		return container.Handle{}, f.acquireErr
 	}
-	return f.handle, nil
+	handle := f.handle
+	if req.ContainerID != "" {
+		handle.ID = req.ContainerID
+		handle.Created = false
+	}
+	return handle, nil
 }
 
 func (f *fakeContainers) Release(ctx context.Context, _ registry.ExecutionRef, _ container.Handle, outcome container.Outcome) error {
@@ -214,6 +219,7 @@ type pipeDialer struct {
 	replyDelay            time.Duration
 	holdOpen              bool
 	stallBeforeTerminator bool
+	telemetryGate         <-chan struct{}
 	// noReply closes the connection right after reading the request, before
 	// writing anything - the executor produced no response at all.
 	noReply     bool
@@ -320,6 +326,13 @@ func (d *pipeDialer) serve(conn executor.Conn) {
 	}
 	if _, err := conn.Write(executor.Terminator()); err != nil {
 		return
+	}
+	if d.telemetryGate != nil {
+		select {
+		case <-d.telemetryGate:
+		case <-d.stop:
+			return
+		}
 	}
 	duration := time.Since(started).Nanoseconds()
 	data, _ := json.Marshal(executor.Telemetry{

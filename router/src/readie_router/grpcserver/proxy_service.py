@@ -92,66 +92,94 @@ class ProxyService(proxy_pb2_grpc.ProxyServiceServicer):
             "ProxyService/RequestExecution",
             context=Context(),  # public callers cannot choose trace identity or sampling
             kind=trace.SpanKind.SERVER,
-            record_exception=False,  # enabling this records `context.abort` exceptions
+            # `context.abort` raises after the failure has already been classified.
+            record_exception=False,
+            set_status_on_exception=False,
         ) as span:
             try:
-                header = await self._read_header(request_iterator, context)
-            except InvalidRequestError as exc:
-                instrument.trace_exc(exc, span, "Invalid Argument")
-                await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(exc))
+                await self._execute_request(request_iterator, context, span)
+            except grpc.aio.AbortError:
+                # `_execute_request` recorded the classified status before aborting.
+                raise
+            except asyncio.CancelledError:
+                _record_status(span, grpc.StatusCode.CANCELLED, "the call was cancelled")
+                raise
+            except Exception as exc:
+                # The server turns an escaping exception into UNKNOWN. Record only
+                # the class: the message can carry worker or payload details.
+                _record_status(span, grpc.StatusCode.UNKNOWN, "internal router error")
+                span.set_attribute("error.type", f"{type(exc).__module__}.{type(exc).__qualname__}")
+                raise
+            _record_status(span, grpc.StatusCode.OK, "")
 
+    async def _execute_request(
+        self,
+        request_iterator: AsyncIterator[proxy_pb2.ClientExecutionRequest],
+        context: grpc.aio.ServicerContext,
+        span: trace.Span,
+    ) -> None:
+        try:
+            header = await self._read_header(request_iterator, context)
+        except InvalidRequestError as exc:
+            code, message = to_status(exc)
+            _record_status(span, code, message)
+            await context.abort(code, str(exc))
+
+        config = header.config
+        span.set_attributes(
+            {
+                "request_id": header.request_id,
+                "session_id": header.session_id,
+                "config.imports": list(config.imports),
+                "config.gpu": config.gpu,
+                "config.disable_optimized_execution": config.disable_optimized_execution,
+            }
+        )
+        if config.budgets:
             span.set_attributes(
                 {
-                    "request_id": header.request_id,
-                    "session_id": header.session_id,
-                    "config.imports": list(header.config.imports),
-                    "config.budgets": [
-                        {"kind": budget.kind, "alloc": budget.alloc, "max": budget.max}
-                        for budget in header.config.budgets
-                    ],
-                    "config.gpu": header.config.gpu,
-                    "config.disable_optimized_execution": header.config.disable_optimized_execution,
+                    "config.budgets.kind": [budget.kind for budget in config.budgets],
+                    "config.budgets.alloc": [budget.alloc for budget in config.budgets],
+                    "config.budgets.max": [budget.max for budget in config.budgets],
                 }
             )
-            with (
-                self._reports.grant_report_token(span, header) as client_report_token,
-                structlog.contextvars.bound_contextvars(
-                    **{KEY_REQUEST_ID: header.request_id, KEY_SESSION_ID: header.session_id}
-                ),
-            ):
-                if client_report_token:
-                    await context.send_initial_metadata(((METADATA_KEY, client_report_token),))
-                try:
-                    # An empty session_id means "not part of any session" - there is
-                    # no affinity to read and no one else who could ever share this
-                    # key, so gating it would only make every such call queue behind
-                    # every other one on the same "" lock for nothing.
-                    if header.session_id:
-                        # Serialise per session before placing: the placement decision
-                        # reads the session's affinity, and a concurrent request must
-                        # not observe it mid-flight.
-                        async with self._gate.hold(header.session_id):
-                            await self._run(header, request_iterator, context)
-                    else:
+        with (
+            self._reports.grant_report_token(span, header) as client_report_token,
+            structlog.contextvars.bound_contextvars(
+                **{KEY_REQUEST_ID: header.request_id, KEY_SESSION_ID: header.session_id}
+            ),
+        ):
+            if client_report_token:
+                await context.send_initial_metadata(((METADATA_KEY, client_report_token),))
+            try:
+                # An empty session_id means "not part of any session" - there is
+                # no affinity to read and no one else who could ever share this
+                # key, so gating it would only make every such call queue behind
+                # every other one on the same "" lock for nothing.
+                if header.session_id:
+                    # Serialise per session before placing: the placement decision
+                    # reads the session's affinity, and a concurrent request must
+                    # not observe it mid-flight.
+                    async with self._gate.hold(header.session_id):
                         await self._run(header, request_iterator, context)
-                except BaseExceptionGroup as group:
-                    # The relay runs its two pumps under a TaskGroup, which reports any
-                    # failure as a group. Without unwrapping, a perfectly classifiable
-                    # worker error would reach the client as UNKNOWN.
-                    failure = _representative(group)
-                    code, message = to_status(failure)
+                else:
+                    await self._run(header, request_iterator, context)
+            except BaseExceptionGroup as group:
+                # The relay runs its two pumps under a TaskGroup, which reports any
+                # failure as a group. Without unwrapping, a perfectly classifiable
+                # worker error would reach the client as UNKNOWN.
+                failure = _representative(group)
+                code, message = to_status(failure)
 
-                    self._log.warning(
-                        "execution failed", **{KEY_ERROR: str(failure)}, code=code.name
-                    )
-                    instrument.trace_exc(failure, span, message)
-                    await context.abort(code, message)
-                except (RouterError, grpc.aio.AioRpcError) as exc:
-                    code, message = to_status(exc)
+                self._log.warning("execution failed", **{KEY_ERROR: str(failure)}, code=code.name)
+                _record_status(span, code, message)
+                await context.abort(code, message)
+            except (RouterError, grpc.aio.AioRpcError) as exc:
+                code, message = to_status(exc)
 
-                    self._log.warning("execution rejected", **{KEY_ERROR: str(exc)}, code=code.name)
-                    instrument.trace_exc(exc, span, message)
-                    await context.abort(code, message)
+                self._log.warning("execution rejected", **{KEY_ERROR: str(exc)}, code=code.name)
+                _record_status(span, code, message)
+                await context.abort(code, message)
 
     async def SubmitClientReport(  # noqa: N802 - generated interface
         self,
@@ -483,3 +511,33 @@ def _client_response(
     elif kind == "logs":
         message.logs = response.logs
     return message
+
+
+# OpenTelemetry's gRPC conventions mark a server span as failed only for these
+# codes. The others describe the caller's request (a bad argument, a busy
+# session, an expired one), so the span status stays UNSET for them.
+_SERVER_ERROR_CODES = frozenset(
+    {
+        grpc.StatusCode.UNKNOWN,
+        grpc.StatusCode.DEADLINE_EXCEEDED,
+        grpc.StatusCode.UNIMPLEMENTED,
+        grpc.StatusCode.INTERNAL,
+        grpc.StatusCode.UNAVAILABLE,
+        grpc.StatusCode.DATA_LOSS,
+    }
+)
+
+
+def _record_status(span: trace.Span, code: grpc.StatusCode, message: str) -> None:
+    """Record the RPC's final status on its server span.
+
+    ``message`` must be the classified, client-visible message, never an
+    exception's text, which can carry worker or payload details.
+    """
+    span.set_attribute("rpc.grpc.status_code", code.value[0])
+    if code is grpc.StatusCode.OK:
+        return
+    span.set_attribute("readie.status_message", message)
+    if code in _SERVER_ERROR_CODES:
+        span.set_attribute("error.type", code.name)
+        span.set_status(trace.StatusCode.ERROR, message)

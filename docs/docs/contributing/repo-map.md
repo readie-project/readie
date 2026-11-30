@@ -24,6 +24,7 @@ The repository contains these additional folders and files:
 - `.github/` holds CI workflows, the pull request template, and the issue templates.
 - `docs/` holds this documentation site.
 - The root `Makefile` runs the same verb in every component. `docker-compose.yml` and its `local` and `prod` variants start the router and a worker.
+- `docker-compose.observability.yml` adds the optional trace collector, which reads `otel-collector-config.yaml`. See [View traces in Grafana](/docs/contributing/view-traces).
 
 ## Component connections
 

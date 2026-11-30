@@ -59,6 +59,16 @@ make help             # every target
 To run one component, use either `make -C router test` or the passthrough
 `make router-test`.
 
+The base, local, and production Compose configurations run without trace export
+or Grafana credentials by default. The observability override,
+`docker-compose.observability.yml`, supplies the optional router and worker
+process setting `OTEL_EXPORTER_OTLP_ENDPOINT` for the private collector. It
+requires `GRAFANA_OTLP_ENDPOINT` (the collector's upstream URL) and
+`GRAFANA_OTLP_AUTH` (the collector's Authorization header) only when selected.
+Compose reads the root `.env` for substitution and passes only explicitly mapped
+variables. See
+[View traces in Grafana](https://readie.org/docs/contributing/view-traces).
+
 Install the hooks so that the inexpensive checks run before you push and not in
 CI:
 
@@ -168,11 +178,14 @@ no trailing period. The body explains what was broken and why the fix has its
 shape, because the diff already shows what changed.
 
 CI must be green. It checks lint, types, and tests for all six components,
-`go test -race` for the worker, `buf` for the protos, no generated-stub drift,
-and that the images still build. The router and worker images are built in full,
-and the worker is built against a stub base because it embeds no rootfs. The
-pipeline's targets are tens of GB and cannot be built on a runner with 14 GB of
-disk, so CI only lints them. State what a green run proves and nothing more.
+`go test -race` for the worker, `buf` for the protos, and no generated-stub drift.
+The `images build` job checks that the default Compose configuration renders
+without Grafana credentials, keeps the worker mounts, and disables trace export
+with no collector, including under the `gpu` profile. It builds the router
+image without Grafana credentials and builds the worker image against a stub
+base because it embeds no rootfs. CI builds the pipeline's Go helper and checks
+the pipeline Dockerfile without building the full root filesystem. Rendering
+Compose checks configuration; it does not start the stack.
 
 ## What is deliberately not done
 

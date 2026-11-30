@@ -1,9 +1,7 @@
 name: readie
 
 x-telemetry-env: &telemetry-env
-  OTEL_EXPORTER_OTLP_ENDPOINT: http://telemetry-agent:4317
-  OTEL_EXPORTER_OTLP_PROTOCOL: grpc
-  OTEL_TRACES_EXPORTER: "${OTEL_TRACES_EXPORTER:-otlp}"
+  OTEL_TRACES_EXPORTER: "${OTEL_TRACES_EXPORTER:-none}"
   OTEL_SDK_DISABLED: "${OTEL_SDK_DISABLED:-false}"
   OTEL_TRACES_SAMPLER: parentbased_traceidratio
   OTEL_TRACES_SAMPLER_ARG: "${READIE_TRACE_SAMPLE_RATIO:-1.0}"
@@ -50,10 +48,9 @@ services:
       timeout: 5s
       retries: 3
       start_period: 5s
-    # The router drains in-flight executions on SIGTERM. Without a grace
-    # period longer than that drain, `docker compose down` SIGKILLs it
-    # partway through and every in-flight client sees a broken stream.
-    stop_grace_period: 30s
+    # Allow the default 25s request drain and up to 5s for the trace flush,
+    # with time left for channel cleanup and process exit before SIGKILL.
+    stop_grace_period: 35s
   worker:
     build:
       # Just ./worker: runsc and the rootfs arrive through
@@ -258,19 +255,6 @@ services:
       PLAYGROUND_ALLOWED_ORIGINS: ${PLAYGROUND_ALLOWED_ORIGINS:-https://readie.org}
       # Use a token that only the playground has.
       READIE_AUTH_TOKEN: ${PLAYGROUND_AUTH_TOKEN:-}
-
-  telemetry-agent:
-    image: otel/opentelemetry-collector-contrib
-    container_name: otel-agent
-    restart: unless-stopped
-    command: ["--config=/etc/otelcol-contrib/config.yaml"]
-    volumes:
-      - ./otel-collector-config.yaml:/etc/otelcol-contrib/config.yaml:ro
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    environment:
-      GRAFANA_OTLP_ENDPOINT: ${GRAFANA_OTLP_ENDPOINT:?required}
-      GRAFANA_OTLP_AUTH: ${GRAFANA_OTLP_AUTH:?required}
 
 volumes:
   worker-shared:

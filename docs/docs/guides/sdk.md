@@ -136,9 +136,11 @@ Pass constructor settings such as `timeout`, `chunk_size`, `stream_logs`, and `c
 
 Enable reports with `configure(client_reports=True)` or `Settings(client_reports=True)`. Timing covers `Client.call` or `Client.acall` from before serialization through result decoding and output callbacks. It excludes report uploads and decorator-level work outside those methods. Monotonic elapsed time measures latency even when the wall clock changes.
 
-Reports contain wall-clock start/end, monotonic duration, outcome, and a fixed error category. They contain no exception class names, messages, tracebacks, arguments, or results. Only the built-in transport reports, and only when the service supports reports. Custom transports and services without support continue to work without reporting.
+Reports contain wall-clock start/end, monotonic duration, outcome, and a fixed error category. They contain no exception class names, messages, tracebacks, arguments, or results. The built-in transports start reading the response without waiting for a reporting token. If no token is available or the call is cancelled before the client obtains one, the call may go unreported. Custom transports and services without support continue to work without reporting.
 
-A background worker and bounded queue isolate uploads from execution. A failed upload does not change a value or exception. Reports can be lost on overflow or process exit. `close()` permits up to one second of draining before dropping remaining reports; `await aclose()` performs that wait off the event-loop thread. Use the async close method in async applications. Delivery is not guaranteed.
+For an opted-in blocking call, the transport allows up to 50 ms after the response stream finishes to collect a token. Blocking calls that share a client can collect tokens at the same time, up to a fixed limit. A call beyond that limit skips reporting rather than queuing. Async calls use ready metadata without a separate waiting period.
+
+A background worker and bounded queue isolate uploads from execution. A failed upload does not change a value or exception. Reports can be lost on overflow or process exit. The service can also reject a report if the wall clock moves backwards or the timestamps are too far from service time. `close()` permits up to one second of draining before dropping remaining reports; `await aclose()` performs that wait off the event-loop thread. Use the async close method in async applications. Delivery is not guaranteed.
 
 ## Results and exceptions
 

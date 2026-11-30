@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import threading
+from pathlib import Path
 
 import pytest
 
@@ -11,6 +13,10 @@ from readie._proto import proxy_pb2 as pb
 from readie._reports import ClientReporter, get_report_token
 from readie.config import Settings
 from readie.protocol import CallRef
+
+_TOKEN_CONTRACT = json.loads(
+    (Path(__file__).parent.parent / "data" / "client_report_tokens.json").read_text()
+)
 
 
 class Clock:
@@ -111,3 +117,17 @@ def test_queue_overflow_and_shutdown_do_not_wait_for_slow_delivery(monkeypatch):
 )
 def test_report_token_extraction_handles_optional_metadata(metadata, expected):
     assert get_report_token(metadata) == expected
+
+
+@pytest.mark.parametrize("case", _TOKEN_CONTRACT["cases"], ids=lambda case: case["name"])
+def test_shared_report_token_vectors_control_uploads(rig, case):
+    reporter, _clock, sender = rig
+    with reporter.time_call() as call_info:
+        ref = CallRef("request", "")
+        reporter.register_call(ref, call_info)
+        token = get_report_token([(_TOKEN_CONTRACT["metadata_key"], case["token"])])
+        assert token == case["token"]
+        assert token is not None
+        reporter.register_report_token(ref, token)
+    reporter.close()
+    assert [report.token for report in sender.reports] == ([token] if case["valid"] else [])

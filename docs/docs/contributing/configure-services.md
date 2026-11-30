@@ -127,12 +127,11 @@ The local compose file already sets the worker's level to `debug`.
 
 ## Configure tracing
 
-The router and all workers export OTLP/gRPC to the private collector. The collector owns the external backend endpoint and authentication. Service telemetry identities are independent of the `SERVICE_NAME` network hostname.
+The base, local, and production Compose configurations disable trace export by default. To enable it, follow [View traces in Grafana](/docs/contributing/view-traces). The observability override supplies `OTEL_EXPORTER_OTLP_ENDPOINT`, an optional router and worker process setting that points to the private OTLP/gRPC collector. Only the override requires `GRAFANA_OTLP_ENDPOINT` (the collector's upstream URL) and `GRAFANA_OTLP_AUTH` (the collector's Authorization header). When upgrading, rename the old backend `OTEL_EXPORTER_OTLP_ENDPOINT` entry in the root `.env` to `GRAFANA_OTLP_ENDPOINT`. Service telemetry identities are independent of the `SERVICE_NAME` network hostname.
 
-1. Set `GRAFANA_OTLP_ENDPOINT` and `GRAFANA_OTLP_AUTH` in the root `.env` for the collector. Rename the old backend `OTEL_EXPORTER_OTLP_ENDPOINT` variable to `GRAFANA_OTLP_ENDPOINT` when upgrading.
-2. Set `READIE_TRACE_SAMPLE_RATIO` to a probability from `0` to `1`. Compose configures parent-based sampling on the router and CPU/GPU workers. The router chooses sampling for public requests; workers preserve that decision.
-3. Set `OTEL_SDK_DISABLED=true` or `OTEL_TRACES_EXPORTER=none` in the root `.env` to disable tracing across those services. Set the variable on one service through a Compose override to disable only that service. These controls prevent recording and exporter creation, rather than exporting empty batches.
-4. Recreate the affected containers after changing settings.
+1. Set `READIE_TRACE_SAMPLE_RATIO` to a probability from `0` to `1`. Compose configures parent-based sampling on the router and CPU/GPU workers. The router chooses sampling for public requests; workers preserve that decision.
+2. Set `OTEL_SDK_DISABLED=true` or `OTEL_TRACES_EXPORTER=none` in the root `.env` to disable tracing across those services. Set the variable on one service through a Compose override to disable only that service. These controls prevent recording and exporter creation, rather than exporting empty batches.
+3. Recreate the affected containers with the same Compose files after changing settings.
 
 Compose explicitly passes a shared allowlist of telemetry variables. It does not forward arbitrary host `OTEL_*` values. When running the router outside Compose, export tracing settings in its process environment; the router does not read them from `.env`. Add resource attributes, headers, certificates, or per-service endpoint overrides to the service's `environment` mapping when needed. Keep Grafana credentials on the collector. Do not add exporter settings to executor sandboxes or initialize an exporting SDK in the client library.
 
@@ -142,9 +141,9 @@ Use lowercase `grpc` for `OTEL_EXPORTER_OTLP_PROTOCOL` and `otlp` or `none` for 
 
 ## Configure client reports
 
-Client completion reports use the router's existing gRPC listener and private collector; do not expose the collector. Clients opt in as described in the [SDK reference](/docs/guides/sdk#completion-reports).
+Client completion reports reach the router through its existing gRPC listener. If trace export is enabled, the router exports report spans through the configured collector. Keep the collector private. Clients opt in as described in the [SDK reference](/docs/guides/sdk#completion-reports).
 
-Set `CLIENT_REPORT_CAPACITY=0` to disable report token issuance. Otherwise, capacity bounds active grants and accepted-report tombstones together. At capacity, executions continue without a report token. `CLIENT_REPORT_TTL` bounds post-execution grace, and `CLIENT_REPORT_MAX_DURATION` limits accepted elapsed time. Defaults and active-grant deadlines are in the [configuration reference](/docs/contributing/configuration-reference#tracing-and-client-reports).
+Set `CLIENT_REPORT_CAPACITY=0` to disable report token issuance. Otherwise, capacity bounds active grants and accepted-report tombstones together. At capacity, executions continue without a report token. `CLIENT_REPORT_TTL` bounds post-execution grace, and `CLIENT_REPORT_MAX_DURATION` limits accepted elapsed time. A report's start must fall between `CLIENT_REPORT_START_WINDOW` seconds before the router read the request header and the moment it read it, and its end must not be later than the router's receipt of the report. `CLIENT_REPORT_CLOCK_SKEW` widens each bound. Raise it when clients run on machines whose clocks are not synchronized with the router's, because the router rejects their reports otherwise. Defaults and active-grant deadlines are in the [configuration reference](/docs/contributing/configuration-reference#tracing-and-client-reports).
 
 Keep completion traffic on the existing single router: grants are in memory, and another replica or a restarted router cannot accept them. NGINX applies a separate body and per-IP rate limit to the report RPC. Neither capabilities nor synthetic client spans are authoritative latency or availability evidence. See [Client telemetry](/docs/architecture/security-model#client-telemetry).
 
@@ -154,10 +153,9 @@ The executor settings are not normally changed. The pipeline fills in the execut
 
 ## Verify
 
-After changing a setting, recreate the affected container and check its log for startup errors:
+After changing a setting, recreate the affected container with the same Compose files used to start it. Check its log for startup errors:
 
 ```bash
-docker compose up -d router worker
 docker compose logs router worker
 ```
 

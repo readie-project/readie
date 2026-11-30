@@ -19,18 +19,22 @@ import (
 	pb "github.com/readie-project/readie/worker/proto"
 )
 
-func executeToEOF(t *testing.T, h *harness, containerID string) string {
+func startTelemetryExecution(ctx context.Context, t *testing.T, h *harness, requestID, containerID string) pb.ExecutionService_RequestExecutionClient {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
 	stream, err := h.Exec.RequestExecution(ctx)
 	require.NoError(t, err)
-	req := &pb.WorkerExecutionRequest{RequestId: "telemetry-test", SessionId: "session", Payload: []byte("private payload")}
+	req := &pb.WorkerExecutionRequest{RequestId: requestID, SessionId: "session", Payload: []byte("private payload")}
 	if containerID != "" {
 		req.ContainerId = &containerID
 	}
 	require.NoError(t, stream.Send(req))
 	require.NoError(t, stream.CloseSend())
+	return stream
+}
+
+func receiveTelemetryExecution(t *testing.T, stream pb.ExecutionService_RequestExecutionClient) string {
+	t.Helper()
+	var containerID string
 	var payload []byte
 	for {
 		msg, err := stream.Recv()
@@ -41,22 +45,38 @@ func executeToEOF(t *testing.T, h *harness, containerID string) string {
 		containerID = msg.GetContainerId()
 		payload = append(payload, msg.GetPayload()...)
 	}
-	assert.Equal(t, "executor-result", string(payload))
+	require.Equal(t, "executor-result", string(payload))
+	require.NotEmpty(t, containerID)
 	return containerID
 }
 
-// The trailer cannot even be sent until the client has seen successful EOF.
-// Waiting for it anywhere in the RPC path would deadlock this test.
-func TestTelemetry_RPCCompletesBeforeTheExecutorSendsItsTrailer(t *testing.T) {
+func executeToEOF(t *testing.T, h *harness, containerID string) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	return receiveTelemetryExecution(t, startTelemetryExecution(ctx, t, h, "telemetry-test", containerID))
+}
+
+func TestTelemetry_RPCCompletesAndSameContainerFollowUpStartsWithTrailerGated(t *testing.T) {
 	gate := make(chan struct{})
 	provider := sdktrace.NewTracerProvider()
 	t.Cleanup(func() { require.NoError(t, provider.Shutdown(context.Background())) })
 	h := newHarness(t, withExecutor(fakeexecutor.Options{Reply: []byte("executor-result"), TelemetryGate: gate}),
 		func(o *harnessOptions) { o.tracer = provider.Tracer("worker") })
 	id := executeToEOF(t, h, "")
+	firstExecutor := h.lastExecutor()
+	require.NotNil(t, firstExecutor)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	// Finish the first RPC and send the follow-up while the first trailer
+	// still cannot be written. The runner tests isolate the wait itself
+	// from scheduling and the actual trailer deadline.
+	followUp := startTelemetryExecution(ctx, t, h, "telemetry-follow-up", id)
 	close(gate)
-	// Immediate reuse must wait out the old finalizer, not race its READY report.
-	executeToEOF(t, h, id)
+	require.Equal(t, id, receiveTelemetryExecution(t, followUp))
+	require.Same(t, firstExecutor, h.lastExecutor())
+	require.Len(t, firstExecutor.Requests(), 2)
 	require.NoError(t, h.Shutdown())
 }
 

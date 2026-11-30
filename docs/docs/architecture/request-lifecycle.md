@@ -28,9 +28,12 @@ sequenceDiagram
     W-->>R: payload chunks
     R-->>C: payload chunks
     W-->>R: finish execution stream
-    R-->>C: finish execution stream
-    C->>C: unpickle envelope, return value or raise
-    W->>W: read telemetry, reconstruct spans, release container
+    par Client completion
+        R-->>C: finish execution stream
+        C->>C: unpickle envelope, return value or raise
+    and Worker finalization
+        W->>W: optionally collect telemetry, release container
+    end
 ```
 
 ## 1. Client packs the call
@@ -99,7 +102,7 @@ The executor captures the stdout and stderr of the function and returns them ins
 
 ## 8. Cleanup
 
-After gRPC finishes, the worker reads the executor's second response message, a bounded JSON timing trailer, only for recorded, sampled attempts. It reconstructs executor spans in the background. With tracing disabled or the attempt unsampled, it skips collector admission and trailer reading. This collection never delays completion of the current client RPC. The worker then closes the executor socket and releases the container. If the call had a session and succeeded, the container stays running and is marked ready for the next call. Otherwise, the worker destroys the container. In both cases, the router closes its lease on the call.
+After its server-side gRPC end notification, the worker reads the executor's second response message, a bounded JSON timing trailer, only for recorded, sampled attempts. It reconstructs executor spans in the background. With tracing disabled or the attempt unsampled, it skips collector admission and trailer reading. This collection never delays completion of the current client RPC. The worker then closes the executor socket and releases the container. If the call had a session and succeeded, the container stays running and is marked ready for the next call. Otherwise, the worker destroys the container. In both cases, the router closes its lease on the call.
 
 ## Executor telemetry
 
@@ -120,16 +123,9 @@ for the schema and validation rules.
 
 ## Client completion reports
 
-A completion report is an optional message in which the client submits its own timings for a call. Clients opt in with `client_reports=True`, and the router then adds the report flow to the call.
+For an opted-in, sampled call, the router can issue a per-execution token in initial response metadata. The client uses it to submit timings and an outcome through `SubmitClientReport` in the background. The router represents the first accepted report as a synthetic `client.reported_e2e` child of the execution root, even if the root has already ended.
 
-1. **Grant.** After authentication and header validation, the router offers a random per-execution token in the initial response metadata. If the capability store is full or disabled, the router omits the token and the execution continues.
-2. **Record.** The client measures wall-clock endpoints and a monotonic duration around serialization, execution, result decoding, and output callbacks.
-3. **Submit.** A bounded background worker sends the token, timings, and outcome enums to `ProxyService/SubmitClientReport`.
-4. **Reconstruct.** For a valid report, the router creates an INTERNAL `client.reported_e2e` child of the execution root, using the saved `SpanContext`. The child carries `readie.telemetry.source=client_report`.
-
-The router starts every execution trace with a new root, ignores public trace metadata, and propagates only its own context to workers. The child span uses the reported start and the monotonic duration, so it can extend past its parent. Identical retries emit no additional span.
-
-Reports are best-effort and can be lost. See [Client telemetry](/docs/architecture/security-model#client-telemetry) for the limits and trust model.
+See [Completion reports](/docs/guides/sdk#completion-reports) for what the client measures and [Client telemetry](/docs/architecture/security-model#client-telemetry) for authorization, validation and retry semantics.
 
 ## Failure modes
 

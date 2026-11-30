@@ -135,9 +135,11 @@ execution timeout. The anchor must lie in the worker's observed attempt window,
 with five seconds of clock-skew tolerance. The worker does not rewrite reported
 timestamps to force alignment.
 
-The executor limits the trailer socket write to 100 ms. The worker finishes the
-gRPC stream at the result terminator, then reads the trailer in background work
-with an absolute 100 ms deadline only for recorded, sampled attempts. Eligibility
+The executor limits the trailer socket write to 100 ms. For a complete result,
+the worker's background finalizer waits for the server-side gRPC end notification.
+This signal does not confirm that the peer has received the final status. The
+finalizer reads the trailer with an absolute 100 ms deadline only for recorded,
+sampled attempts. Eligibility
 is captured before the worker attempt span ends. With tracing disabled or the
 attempt unsampled, the worker closes the socket and releases the container
 without reading the trailer or acquiring a collector slot. These calls do not

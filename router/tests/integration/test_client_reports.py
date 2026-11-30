@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 
@@ -71,10 +72,12 @@ def execution(
 
 
 def completion(token: str) -> pb.SubmitClientReportRequest:
+    # The router bounds the start to its own wall clock at issuance.
+    end_ns = time.time_ns()
     return pb.SubmitClientReportRequest(
         token=token,
-        start_time_unix_ns=1000,
-        end_time_unix_ns=2000,
+        start_time_unix_ns=end_ns - 1000,
+        end_time_unix_ns=end_ns,
         duration_ns=1000,
         outcome=pb.CLIENT_REPORT_OUTCOME_SUCCESS,
     )
@@ -86,10 +89,11 @@ async def test_public_context_is_ignored_and_concurrent_retries_export_one_child
     call = execution(report_router)
     token = dict(await call.initial_metadata())[METADATA_KEY]
     assert [item async for item in call]
+    retried = completion(token)
     await asyncio.gather(
         *[
             report_router.proxy.SubmitClientReport(
-                completion(token), metadata=(("authorization", "Bearer secret"),)
+                retried, metadata=(("authorization", "Bearer secret"),)
             )
             for _ in range(5)
         ]

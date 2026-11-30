@@ -52,7 +52,7 @@ When a call succeeds and the request belongs to a session, the container becomes
 
 A call that returns an error from the function still counts as a success for the worker, because the sandbox ran correctly. See [Executor protocol](/docs/architecture/executor-protocol). A failure of the sandbox itself, a timeout, or a client that disconnected destroys the container instead.
 
-After gRPC completes, a background finalizer collects the executor's JSON [timing trailer](/docs/architecture/executor-protocol#telemetry-trailer) under a short read deadline only for recorded, sampled attempts, then closes its socket and releases the container. With tracing disabled or the attempt unsampled, it skips trailer reading and collector admission, so a stalled trailer does not delay reuse. Release has its own 30-second limit (`ReleaseTimeout`). The completed call does not wait for collection or teardown. Missing or invalid telemetry does not change reuse eligibility.
+After the worker receives its server-side gRPC end notification, a background finalizer collects the executor's JSON [timing trailer](/docs/architecture/executor-protocol#telemetry-trailer) under a short read deadline only for recorded, sampled attempts, then closes its socket and releases the container. With tracing disabled or the attempt unsampled, it skips trailer reading and collector admission, so a stalled trailer does not delay reuse. Release has its own 30-second limit (`ReleaseTimeout`). The completed call does not wait for collection or teardown. Missing or invalid telemetry does not change reuse eligibility.
 
 ## Resuming an idle container
 

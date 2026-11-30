@@ -216,12 +216,19 @@ Cleanup runs through a deferred `Release` that reads an outcome variable. The
 zero value of that variable destroys the sandbox. Success is recorded on the
 final line, so every early return fails safe. The release context is detached
 so that cleanup survives the deadline that triggered it. After a complete result,
-a tracked finalizer waits for gRPC's end notification, reads the telemetry trailer,
+a tracked finalizer waits for the worker's gRPC end notification, reads the trailer if sampled,
 closes the executor socket, and releases the container. The RPC does not wait for
 this work. A later call naming the same container waits for its prior finalizer;
 other containers proceed independently.
 
 ## Tracing
+
+### Configuration
+
+The base Compose stack starts without a collector or Grafana credentials. It
+sets `OTEL_TRACES_EXPORTER=none` unless overridden. The optional
+[observability overlay](../docs/docs/contributing/view-traces.md) connects both
+worker flavors and the router to a private collector.
 
 `internal/telemetry` initializes tracing from standard, case-sensitive `OTEL_*`
 process environment variables. `main.run` loads the local `.env` outside
@@ -232,9 +239,9 @@ forwarded.
 - `OTEL_SERVICE_NAME` defaults to `readie-worker`, independent of the network
   hostname `SERVICE_NAME`. `OTEL_RESOURCE_ATTRIBUTES` adds resource attributes;
   `OTEL_SERVICE_NAME` takes precedence over its `service.name` attribute.
-- `OTEL_EXPORTER_OTLP_ENDPOINT` defaults to `https://localhost:4317`. Compose
-  uses `http://telemetry-agent:4317`. The exporter no longer forces plaintext,
-  an endpoint, or a timeout over environment settings. SDK-native headers, CA
+- `OTEL_EXPORTER_OTLP_ENDPOINT` defaults to `https://localhost:4317`. The observability
+  overlay sets `http://telemetry-agent:4317`. The worker lets the OTLP SDK
+  select its endpoint and security settings. SDK-native headers, CA
   certificates, and client certificate/key variables configure collector TLS.
 - Only `OTEL_TRACES_EXPORTER=otlp` and `OTEL_EXPORTER_OTLP_PROTOCOL=grpc` are
   supported for export. Unsupported selectors fail startup. `OTEL_SDK_DISABLED=true`
@@ -256,6 +263,8 @@ setting is `GRAFANA_OTLP_ENDPOINT`. Exporter configuration is not forwarded into
 executor sandboxes. See the shared [OpenTelemetry reference](https://readie.org/docs/contributing/configuration-reference#opentelemetry)
 for defaults and supported settings.
 
+### Spans
+
 `main.run` injects its OpenTelemetry tracer through `app.New` into the gRPC
 execution service and runner. A nil tracer uses a no-op implementation, so tests
 and workers without a tracing SDK retain the same execution behavior.
@@ -265,6 +274,8 @@ and `tracestate` from incoming gRPC metadata to continue the router's trace.
 Each execution attempt has child spans for container acquisition and executor
 dialing. Background container release has its own span under the attempt; it
 retains that parent even when the request has ended or been cancelled.
+
+### Attributes and events
 
 Attributes identify requests, sessions, workers, containers, checkpoints, memory
 allocations, response byte counts, and the final gRPC status. Requested container
@@ -278,9 +289,12 @@ without marking a successful request as failed, and a release failure does not
 change the RPC result.
 
 Payloads, results, function output, package specifications, and exception text
-from the executor are not included in spans. For recorded, sampled attempts,
-the worker completes gRPC, reads the executor's bounded JSON trailer, and
-reconstructs an INTERNAL
+from the executor are not included in spans.
+
+### Executor timings
+
+For recorded, sampled attempts, the finalizer waits for the worker's gRPC end
+notification, reads the executor's bounded JSON trailer, and reconstructs an INTERNAL
 `executor execution` child of the ended attempt, with children for `receive`,
 `decode`, `dns`, `invoke`, `serialize`, and `send`. The worker performs package
 installation before sending the request, so the executor no longer emits the
@@ -293,16 +307,15 @@ or the attempt unsampled, finalization closes the socket and releases the
 container without reading telemetry or acquiring a collector slot. A stalled
 trailer therefore adds no telemetry timeout to those calls' container reuse.
 
-The trailer reader has an absolute 100 ms deadline and an 8 KiB size limit.
-Validation rejects unknown/duplicate/missing fields, invalid phase order or
-outcomes, arithmetic overflow, durations beyond the execution timeout, and
-wall-clock anchors outside the attempt window with five seconds of tolerance.
-There are at most 64 concurrent collectors; saturation drops telemetry rather
-than waiting. These are internal constructor defaults, not environment settings.
+The [telemetry trailer contract](../docs/docs/architecture/executor-protocol.md#telemetry-trailer)
+defines the size, phase, timing and concurrency limits. A saturated worker drops
+the trailer instead of waiting for a collector slot.
 Missing or invalid telemetry never triggers a retry or invalidates a result.
 Shutdown drains finalization before runtime and tracer teardown. An immediate
 same-container call can wait for finalization, including a stalled trailer's
-bounded timeout. Crashes and incomplete results can lose executor telemetry.
+bounded timeout. To measure that cost on warm sessions, follow
+[`pkg/benchmarks/README.md`](../pkg/benchmarks/README.md). Crashes and incomplete
+results can lose executor telemetry.
 
 The sandbox does not contact the collector or receive trace context. Timings
 are untrusted observations, not billing or authoritative availability evidence.

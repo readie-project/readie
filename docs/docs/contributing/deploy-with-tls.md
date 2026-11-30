@@ -129,7 +129,7 @@ docker compose \
   up -d --build
 ```
 
-The `make run-prod` target runs only the first two files, so use this command when the override is present.
+The `make run-prod` target runs only the first two files, so use this command when the authentication override is present. This configuration runs without trace export or Grafana credentials by default. To enable export, see [View traces in Grafana](/docs/contributing/view-traces).
 
 Check the NGINX configuration and the containers:
 
@@ -172,7 +172,7 @@ The defaults are open so that local runs and tests work without certificates. Be
 4. Choose the sandbox network mode. The worker's `SANDBOX_NETWORK` setting defaults to `sandbox` when unset. That value gives sandboxed code routed network access, so it can reach PyPI to install packages. Set `SANDBOX_NETWORK=none` for a network-isolated posture. Prefer `sandbox` over `host`, because `host` shares the worker's own network with the sandbox. The example env file in `worker/` sets `none`, so check which value the deployment uses.
 5. Pin packages. If you allow `@remote(packages=...)`, unpinned or mistyped names carry supply-chain risk. That risk comes with any network access.
 6. Isolate the host. Run workers on machines that hold nothing else of value. The compose file runs the worker container as privileged, and a sandbox escape lands on that host.
-7. Keep the telemetry collector private. Compose sends traces to it over plaintext OTLP/gRPC and publishes no collector port. Only the collector receives Grafana credentials. Use TLS with CA and optional client certificates when exporting to a collector outside the trusted network; see [Configure tracing](/docs/contributing/configure-services#configure-tracing).
+7. If you enable trace export, keep the telemetry collector private. The observability override sends traces to it over plaintext OTLP/gRPC and publishes no collector port. Only the collector receives Grafana credentials. Use TLS with CA and optional client certificates when exporting to a collector outside the trusted network; see [Configure tracing](/docs/contributing/configure-services#configure-tracing).
 8. Keep secrets out of the repository. The pipeline reads `AZURE_API_KEY` and `AZURE_ENDPOINT` only to generate corpus data, from the environment or a git-ignored `.env` file. The pipeline does not write them to the corpus, manifests, or logs.
 
 Egress from a sandbox excludes the worker's own container network and the link-local range `169.254.0.0/16`, where cloud metadata services live.

@@ -20,28 +20,34 @@ import (
 	"github.com/readie-project/readie/worker/internal/executor"
 )
 
-// A trailer read fails immediately, making the regression deterministic rather
-// than depending on the telemetry timeout or warm-call latency measurements.
-type resultOnlyConn struct {
+type trailerTrackingConn struct {
 	executor.Conn
 	remaining    int
 	trailerReads int
+	trailerErr   error
 }
 
-func (c *resultOnlyConn) Read(p []byte) (int, error) {
+func (c *trailerTrackingConn) Read(p []byte) (int, error) {
 	if c.remaining == 0 {
 		c.trailerReads++
-		return 0, io.ErrUnexpectedEOF
+		if c.trailerErr != nil {
+			return 0, c.trailerErr
+		}
+		return c.Conn.Read(p)
 	}
 	n, err := c.Conn.Read(p)
 	c.remaining -= n
 	return n, err
 }
 
+func (d *pipeDialer) trackTrailer(raw executor.Conn) *trailerTrackingConn {
+	return &trailerTrackingConn{Conn: raw, remaining: len(d.reply) + 2*executor.LengthBytes}
+}
+
 func TestTracing_UnrecordedOrUnsampledAttemptsSkipTheTrailer(t *testing.T) {
 	for _, mode := range []string{"disabled", "unsampled"} {
 		t.Run(mode, func(t *testing.T) {
-			var conn *resultOnlyConn
+			var conn *trailerTrackingConn
 			h := newHarness(t, execution.RunnerConfig{}, func(h *harness) {
 				if mode == "unsampled" {
 					provider := sdktrace.NewTracerProvider(sdktrace.WithSampler(sdktrace.NeverSample()))
@@ -49,7 +55,8 @@ func TestTracing_UnrecordedOrUnsampledAttemptsSkipTheTrailer(t *testing.T) {
 					h.tracer = provider.Tracer("worker")
 				}
 				h.dialer.wrapConn = func(raw executor.Conn) executor.Conn {
-					conn = &resultOnlyConn{Conn: raw, remaining: len(h.dialer.reply) + 2*executor.LengthBytes}
+					conn = h.dialer.trackTrailer(raw)
+					conn.trailerErr = io.ErrUnexpectedEOF
 					return conn
 				}
 			})

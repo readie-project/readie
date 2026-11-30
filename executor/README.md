@@ -91,9 +91,9 @@ length prefix large enough to exhaust memory.
 
 ### Post-result telemetry
 
-After sending the complete result, the executor sends a JSON timing message of
-at most 8 KiB. It contains `start_time_unix_ns`, monotonic `duration_ns`, an
-`outcome`, and up to seven `phases`. Each phase has `phase`, `start_offset_ns`,
+After sending the complete result, the executor sends a bounded JSON timing
+message. It contains `start_time_unix_ns`, monotonic `duration_ns`, an
+`outcome`, and an ordered list of `phases`. Each phase has `phase`, `start_offset_ns`,
 `duration_ns`, and `outcome`. The executor emits `receive`, `decode`, `dns`,
 `invoke`, `serialize`, and `send`; phases not reached are absent. The worker still
 recognizes `install` in a trailer, but installation now happens before the
@@ -102,18 +102,19 @@ Outcomes are `success` or `<phase>_error`. A serialization fallback remains a
 `serialize_error` even when its failure envelope travels successfully.
 
 Timing state starts after restore, separately for each request. JSON encoding
-runs only after the result terminator has been sent. The telemetry write has a
-100 ms socket timeout. Telemetry contains no exception text, results, output,
+starts after the executor sends the result terminator. The executor bounds the
+socket write so a stalled reader cannot hold the session open indefinitely. Telemetry contains no exception text, results, output,
 arguments, package specifications, or caller-supplied span names.
 
-For recorded, sampled attempts, the worker finishes its gRPC response before
-collecting this second message. It reconstructs executor spans under the original
+For recorded, sampled attempts, the worker waits for its local gRPC end
+notification before collecting this second message. It reconstructs executor spans under the original
 worker attempt, then closes the socket and releases the container. With tracing
 disabled or the attempt unsampled, it closes the socket without reading the
 trailer or acquiring a collector slot; the executor tolerates a failed trailer
-write. Failed or missing telemetry does
-not change the result. The executor has no OpenTelemetry dependency and does
-not contact the collector. See the site protocol reference for validation limits.
+write. Failed or missing telemetry does not change the result. The executor has
+no OpenTelemetry dependency and does not contact the collector. See the
+[telemetry trailer contract](../docs/docs/architecture/executor-protocol.md#telemetry-trailer)
+for size, phase and deadline limits.
 
 ### Failed calls
 

@@ -44,7 +44,7 @@ The remaining risk is a gVisor escape. The gVisor version is pinned in one place
 
 ## Telemetry transport
 
-The router and workers export to a private collector over plaintext OTLP/gRPC in Compose. Only the collector receives backend credentials; its listener is not published on the host. External collectors require TLS on both ends. Telemetry export settings do not configure inbound service RPC security and are not forwarded into executor sandboxes. See [Telemetry export](/docs/architecture/security-model#telemetry-export) and [Configure tracing](/docs/contributing/configure-services#configure-tracing).
+The base Compose stack disables trace export by default. The [observability overlay](/docs/contributing/view-traces) configures the router and workers to export to a private collector over plaintext OTLP/gRPC. Only the collector receives backend credentials; its listener is not published on the host. External collectors require TLS on both ends. Telemetry export settings do not configure inbound service RPC security and are not forwarded into executor sandboxes. See [Telemetry export](/docs/architecture/security-model#telemetry-export) and [Configure tracing](/docs/contributing/configure-services#configure-tracing).
 
 ## Executor-reported telemetry
 

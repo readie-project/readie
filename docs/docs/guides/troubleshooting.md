@@ -85,7 +85,9 @@ The message `RemoteTimeoutError: DEADLINE_EXCEEDED from ...: the execution timed
 
 ## Missing completion reports
 
-Reporting requires explicit `client_reports=True` and support from the service. Reports are best-effort: queue overflow, process exit, upload failures, or a service without report support can prevent delivery. Custom transports do not report automatically. To avoid losing pending reports on exit, use `await client.aclose()` in async code to begin a bounded drain. Report failures never replace execution results or exceptions. See [Completion reports](/docs/guides/sdk#completion-reports).
+Use `client_reports=True` with a built-in transport. A missing token, cancellation, queue overflow or upload failure can leave a call unreported. If reports are consistently missing, check that the client clock is synchronized: the service rejects reversed timestamps and starts or ends outside the execution's reporting window. Report rejection does not change the execution result.
+
+Close the client to give pending uploads time to finish; use `await client.aclose()` in async code. Closing permits a bounded drain, not guaranteed delivery. See [Completion reports](/docs/guides/sdk#completion-reports).
 
 ## Get help
 

@@ -109,6 +109,8 @@ class App:
             ),
             capacity=settings.client_report_capacity,
             max_duration=settings.client_report_max_duration,
+            start_window=settings.client_report_start_window,
+            clock_skew=settings.client_report_clock_skew,
         )
 
         self._server = RouterServer(

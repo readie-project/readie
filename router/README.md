@@ -211,8 +211,9 @@ orchestrator never routes to a half-initialized process. On shutdown, health
 changes to `NOT_SERVING` before the drain, so a load balancer stops sending new
 work while in-flight executions finish.
 
-The drain runs only because `main.py` installs SIGTERM and SIGINT handlers.
-Without them, `docker stop` sends SIGKILL and the graceful stop never runs.
+`main.py` handles SIGTERM and SIGINT by draining the application before shutting
+down the tracer. Compose allows 35 seconds before SIGKILL: the default request
+drain uses up to 25 seconds and the trace flush waits up to five seconds.
 
 ## Client completion reports
 
@@ -238,6 +239,15 @@ reported end remains an attribute. The interval is synthetic and may surround
 its parent. `readie.telemetry.source=client_report` distinguishes untrusted client
 assertions from server measurements. Error/cancelled reports mark only the child
 as ERROR and never alter the execution outcome.
+
+Grant issuance captures the router's wall time. A start can precede issuance by
+up to `CLIENT_REPORT_START_WINDOW` seconds (default `60`) for serialization and
+transit, plus `CLIENT_REPORT_CLOCK_SKEW` seconds (default `5`), or follow
+issuance by at most the skew. The wall end cannot precede the start. Neither the
+wall end nor start plus monotonic duration can exceed report receipt by more
+than the skew. The router computes receipt from the issuance
+anchor and monotonic elapsed time. It accepts only success, cancellation or an
+error with a known error category.
 
 Identical retries succeed without another span; conflicting reports receive
 `ALREADY_EXISTS`. Invalid payloads receive `INVALID_ARGUMENT`, oversized reports
@@ -276,6 +286,8 @@ full variable reference, see
 | `CLIENT_REPORT_TTL`                                                   | Positive report grace in seconds, default `300`; active grant deadlines are also bounded as described above.                                                   |
 | `CLIENT_REPORT_CAPACITY`                                              | Maximum grants plus accepted-report tombstones, default `10000`; `0` disables issuance.                                                                        |
 | `CLIENT_REPORT_MAX_DURATION`                                          | Maximum reported monotonic duration in seconds, default `86400`; must be positive and finite.                                                                  |
+| `CLIENT_REPORT_START_WINDOW`                                          | Seconds a reported start may precede the router reading the request header, default `60`; covers client serialization and connection. Non-negative and finite. |
+| `CLIENT_REPORT_CLOCK_SKEW`                                            | Seconds of client wall-clock difference accepted on reported start and end times, default `5`. Non-negative and finite.                                       |
 
 `BIND_HOST` and `SERVICE_NAME` are separate settings. `BIND_HOST` is the
 interface the server listens on, and `SERVICE_NAME` is the hostname that peers
@@ -286,18 +298,20 @@ where that name resolves to a local interface.
 
 `telemetry.py` reads standard, case-sensitive `OTEL_*` process environment
 variables and builds and shuts down the provider. The router's `.env` settings
-file does not configure OpenTelemetry. Compose passes its shared telemetry
-mapping explicitly.
+file does not configure OpenTelemetry. Base Compose disables trace export by
+default and needs no Grafana credentials. The optional
+[observability overlay](../docs/docs/contributing/view-traces.md) enables OTLP
+export to a private collector.
 
 - Compose sets `OTEL_SERVICE_NAME=readie-router`, independent of the advertised
   hostname. The SDK uses `OTEL_RESOURCE_ATTRIBUTES` for additional attributes,
   gives `OTEL_SERVICE_NAME` precedence over its `service.name` attribute, and
   uses its `unknown_service` fallback when neither supplies a name.
-- `OTEL_EXPORTER_OTLP_ENDPOINT` defaults to `https://localhost:4317`. Compose
-  sets `http://telemetry-agent:4317`. TLS is no longer forced off. Standard
+- `OTEL_EXPORTER_OTLP_ENDPOINT` defaults to `https://localhost:4317`. The observability
+  overlay sets `http://telemetry-agent:4317`. TLS is no longer forced off. Standard
   headers, CA certificates, and client certificate/key settings use SDK handling.
-- The router supports `OTEL_TRACES_EXPORTER=otlp` (the default, also used for an
-  empty selector) and `OTEL_EXPORTER_OTLP_PROTOCOL=grpc`. `OTEL_SDK_DISABLED=true`
+- The router supports `OTEL_TRACES_EXPORTER=otlp` (the standalone default, also used
+  for an empty selector) and `OTEL_EXPORTER_OTLP_PROTOCOL=grpc`. `OTEL_SDK_DISABLED=true`
   or `OTEL_TRACES_EXPORTER=none` disables recording and skips exporter setup.
   An explicit SDK disable also skips validation of the exporter selector.
 - Signal-specific `OTEL_EXPORTER_OTLP_TRACES_*` settings override generic
@@ -311,6 +325,20 @@ mapping explicitly.
   trace identity or sampling decision; workers preserve the router's decision.
 - Application draining precedes tracer shutdown, which has a five-second
   best-effort wait budget. Telemetry loss never changes a completed result.
+
+The `ProxyService/RequestExecution` root span records requested budgets in three
+parallel integer arrays: `config.budgets.kind`, `config.budgets.alloc` and
+`config.budgets.max`. They preserve wire order and are absent when the client
+requests no budgets.
+
+The span records the final gRPC code in `rpc.grpc.status_code` and, on failure,
+the classified client-visible message in `readie.status_message`, never worker
+or exception text. Following the OpenTelemetry gRPC server conventions, only
+`UNKNOWN`, `DEADLINE_EXCEEDED`, `UNIMPLEMENTED`, `INTERNAL`, `UNAVAILABLE` and
+`DATA_LOSS` set span status `ERROR`, with `error.type` set to the code name. Caller
+errors such as `INVALID_ARGUMENT`, `RESOURCE_EXHAUSTED` and `NOT_FOUND` leave the
+status `UNSET`. An exception that escapes the handler reaches the client as
+`UNKNOWN` and records its class, not its message, in `error.type`.
 
 The former `OTEL_AGENT_ENDPOINT` setting is removed. Use
 `OTEL_EXPORTER_OTLP_ENDPOINT` instead. Grafana credentials belong only on the

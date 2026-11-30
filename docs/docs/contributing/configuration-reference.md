@@ -16,7 +16,9 @@ This page lists every setting that the router, worker, executor, and pipeline re
 
 ## OpenTelemetry
 
-The router and CPU/GPU workers configure tracing from standard, case-sensitive `OTEL_*` process environment variables. Export these variables before starting the service. The router does not load `OTEL_*` settings from its `.env` file. Compose reads the root `.env` for substitution and passes only explicitly declared variables. The worker loads its local `.env` outside production before initializing telemetry.
+The router and CPU/GPU workers configure tracing from standard, case-sensitive `OTEL_*` process environment variables. Export these variables before starting the service. The router does not load `OTEL_*` settings from its `.env` file. The worker loads its local `.env` outside production before initializing telemetry.
+
+Compose reads the root `.env` for substitution and passes only explicitly declared variables. The base, local, and production configurations default to `OTEL_TRACES_EXPORTER=none` and set no collector endpoint. The optional observability override defaults to `otlp` and supplies `OTEL_EXPORTER_OTLP_ENDPOINT`. The table lists process defaults outside Compose.
 
 | Variable                                                                 | Default                                       | Description                                                                                                                                                                                |
 | ------------------------------------------------------------------------ | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -25,7 +27,7 @@ The router and CPU/GPU workers configure tracing from standard, case-sensitive `
 | `OTEL_SDK_DISABLED`                                                      | `false`                                       | `true` disables recording and exporter creation, including children of sampled parents.                                                                                                    |
 | `OTEL_TRACES_EXPORTER`                                                   | `otlp`                                        | `otlp` or `none`; `none` disables recording and export. An empty value uses `otlp`. Other values fail startup unless `OTEL_SDK_DISABLED=true`.                                             |
 | `OTEL_EXPORTER_OTLP_PROTOCOL`                                            | `grpc`                                        | Only OTLP/gRPC is supported. Other protocols fail startup when tracing is enabled.                                                                                                         |
-| `OTEL_EXPORTER_OTLP_ENDPOINT`                                            | `https://localhost:4317`                      | Collector URL. Compose sets `http://telemetry-agent:4317` on all instrumented services. `http` selects plaintext; `https` selects TLS.                                                     |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`                                            | `https://localhost:4317`                      | Optional router and worker process setting for the collector URL. The observability override sets it to `http://telemetry-agent:4317`. `http` selects plaintext; `https` selects TLS.          |
 | `OTEL_EXPORTER_OTLP_TIMEOUT`                                             | `10000`                                       | Export request timeout in milliseconds in both services. The router adapts this to the Python exporter's seconds API.                                                                      |
 | `OTEL_EXPORTER_OTLP_HEADERS`                                             | empty                                         | Comma-separated exporter headers. Grafana credentials belong only on the collector.                                                                                                        |
 | `OTEL_EXPORTER_OTLP_INSECURE`                                            | SDK transport default                         | SDK override for insecure transport; prefer an explicit URL scheme.                                                                                                                        |
@@ -45,14 +47,14 @@ The executor, client library, pipeline, and playground do not initialize an expo
 
 ### Collector deployment variables
 
-Only the `telemetry-agent` service receives these Compose variables:
+Only the `telemetry-agent` service receives these variables. The base, local, and production configurations do not use them unless you select the observability override.
 
-| Variable                | Default  | Description                                                                                            |
-| ----------------------- | -------- | ------------------------------------------------------------------------------------------------------ |
-| `GRAFANA_OTLP_ENDPOINT` | required | External OTLP/HTTP backend URL. Replaces the previous deployment use of `OTEL_EXPORTER_OTLP_ENDPOINT`. |
-| `GRAFANA_OTLP_AUTH`     | required | Grafana Authorization header. Never pass it to the router, workers, or sandboxes.                      |
+| Variable | Required when | Description |
+| --- | --- | --- |
+| `GRAFANA_OTLP_ENDPOINT` | Observability override selected | Collector upstream URL for the external OTLP/HTTP backend. Replaces the previous use of `OTEL_EXPORTER_OTLP_ENDPOINT` for the backend URL. |
+| `GRAFANA_OTLP_AUTH` | Observability override selected | Collector Authorization header for Grafana. Never pass it to the router, workers, or sandboxes. |
 
-The collector batches traces and exports to Grafana and the debug exporter. It has no published host port. Configure backend routing, authentication, and any filtering in `otel-collector-config.yaml`.
+The collector batches traces and exports to Grafana and the debug exporter. It has no published host port. Configure backend routing, authentication, and any filtering in `otel-collector-config.yaml`. See [View traces in Grafana](/docs/contributing/view-traces).
 
 ## Router
 
@@ -108,6 +110,8 @@ Tracing uses the shared [OpenTelemetry settings](#opentelemetry). The former `OT
 | `CLIENT_REPORT_TTL`          | `300`   | Positive, finite seconds of report grace after execution teardown, capped by the original active deadline. |
 | `CLIENT_REPORT_CAPACITY`     | `10000` | Maximum active grants plus accepted-report tombstones. `0` disables issuance.                              |
 | `CLIENT_REPORT_MAX_DURATION` | `86400` | Positive, finite maximum reported monotonic duration in seconds.                                           |
+| `CLIENT_REPORT_START_WINDOW` | `60`    | Non-negative, finite seconds a reported start may precede the router reading the request header.          |
+| `CLIENT_REPORT_CLOCK_SKEW`   | `5`     | Non-negative, finite seconds of client wall-clock difference accepted on reported start and end times.    |
 
 An active grant initially lasts `SESSION_WAIT_TIMEOUT + EXECUTION_TIMEOUT + CLIENT_REPORT_TTL`. Teardown can shorten but never extend it. Expiry uses monotonic time. Reports and grants are process-local and disappear on restart. See [Configure client reports](/docs/contributing/configure-services#configure-client-reports).
 

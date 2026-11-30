@@ -182,15 +182,11 @@ Client-observed latency includes serialization and result decoding, which the ro
 
 ### Decision
 
-The router issues an expiring capability for each execution and accepts a short completion report on its existing gRPC listener. A valid report becomes a synthetic child span of the saved execution context. Execution traces always start at a router-owned root, so clients cannot choose the trace identity.
+Accept a capability-bound report on the existing router listener and represent it as a synthetic child of the execution root. The router retains control of trace identity and sampling.
 
 ### Consequences
 
-- Client observations stay distinguishable from server measurements by a span attribute.
-- Grants are held in memory, which fits a single router and does not survive a restart.
-- Reports are best-effort and never block an execution.
-
-See [Client completion reports](/docs/architecture/request-lifecycle#client-completion-reports).
+Operators can compare client latency with server spans without treating client timestamps as trusted measurements. Process-local grants keep the implementation small but sacrifice report delivery across restarts and replicas. See the [report flow](/docs/architecture/request-lifecycle#client-completion-reports) and [trust model](/docs/architecture/security-model#client-telemetry).
 
 ## See also
 

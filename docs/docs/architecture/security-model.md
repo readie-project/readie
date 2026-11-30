@@ -81,7 +81,7 @@ The check sits behind an `Authenticator` protocol, so a deployment can replace t
 
 ## Telemetry export
 
-The router and workers export traces to a private collector. Compose explicitly supplies their `OTEL_*` environment variables and uses plaintext OTLP/gRPC on the trusted container network; the collector has no published host port. Only the collector receives Grafana credentials. It owns batching and backend routing. Exporter settings and collector credentials are not forwarded into executor sandboxes.
+The default Compose stack runs without trace export, a collector or Grafana credentials. The [observability overlay](/docs/contributing/view-traces) connects the router and workers to a private collector using plaintext OTLP/gRPC on the trusted container network. The collector has no published host port. Only the collector receives Grafana credentials. It owns batching and backend routing. Exporter settings and collector credentials are not forwarded into executor sandboxes.
 
 Public callers cannot choose trace identity or sampling. The router makes the sampling decision, and workers preserve it under parent-based sampling. Client completion-report opt-in is independent of server tracing. A collector outside the trusted network requires TLS configured on both the exporter and collector; exporter TLS does not change inbound RPC security. See [Configure tracing](/docs/contributing/configure-services#configure-tracing).
 
@@ -89,7 +89,7 @@ Public callers cannot choose trace identity or sampling. The router makes the sa
 
 The executor sends timing observations over its existing Unix socket, after the
 result message. It has no collector connection or OpenTelemetry dependency. The
-worker completes gRPC before collecting the trailer and reconstructs spans with
+worker waits for its server-side gRPC end notification before collecting the trailer and reconstructs spans with
 `readie.telemetry.source=executor_report` under its saved attempt context.
 
 The worker bounds the JSON size, phase count, read deadline and concurrent
@@ -101,14 +101,14 @@ do not log the body.
 
 A submitted function shares the reporting process and can falsify timings. These
 observations are not billing or authoritative availability data. Invalid or
-missing telemetry cannot fail an already delivered result or trigger a retry.
+missing telemetry cannot change the execution result or trigger a retry.
 See [Executor protocol](/docs/architecture/executor-protocol#telemetry-trailer).
 
 ## Client telemetry
 
 The collector is private. Opted-in clients submit reports through `ProxyService/SubmitClientReport` on the router, under the same authentication policy as execution. A report additionally requires a random per-execution capability returned in initial metadata. It binds to server-held trace context, not to a client-selected request ID. Public trace context, sampling flags, and baggage are ignored; internal router-to-worker propagation remains enabled.
 
-The router validates a decoded report against a small size limit. Reports contain timestamps, monotonic duration, outcome, and fixed error categories, not exception types, messages, tracebacks, arguments, or results. Identical retries are idempotent until expiry; conflicting submissions are rejected. Tokens and full report bodies must not be logged.
+The router validates a decoded report against a small size limit. Reports contain timestamps, monotonic duration, outcome, and fixed error categories, not exception types, messages, tracebacks, arguments, or results. The router rejects unknown outcomes, reversed wall times and implausible timestamps. Start must fall within a window around grant issuance: from a configured allowance for pre-router work plus a clock-skew tolerance before issuance, to the skew tolerance after it. Neither the reported end nor start plus monotonic duration may be more than the skew tolerance after receipt. The [configuration reference](/docs/contributing/configuration-reference#tracing-and-client-reports) lists both settings and their defaults. The router anchors receipt to issuance wall time plus monotonic elapsed time; a later wall-clock adjustment cannot shift the window. Identical retries are idempotent until expiry; conflicting valid submissions are rejected. Tokens and full report bodies must not be logged.
 
 NGINX limits the report route by body size and by request rate per IP (see `nginx/nginx.prod.conf`). These backstops and bounded, expiring capability storage do not provide tenant quotas. Grants and accepted-report records are process-local; restart or routing to another replica loses correlation.
 

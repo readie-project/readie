@@ -21,7 +21,9 @@ documentation.
 ## Client reports
 
 `ExecutionConfig.client_reports` opts in to a capability returned as
-`readie-client-report-token` in initial gRPC metadata. `SubmitClientReport` sends
+`readie-client-report-token` in initial gRPC metadata. The router generates 32
+random bytes and encodes them as 43 unpadded URL-safe ASCII characters (`A–Z`,
+`a–z`, `0–9`, `-`, `_`). The token is opaque to the client. `SubmitClientReport` sends
 that token with wall-clock start/end, monotonic duration, outcome, and a fixed
 error classification. It carries no user payload or trace identity. The router
 creates a synthetic child of the execution span. Identical retries are

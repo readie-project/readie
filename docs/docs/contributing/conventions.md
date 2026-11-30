@@ -62,7 +62,7 @@ Every behavior change comes with a test. The pull request template asks for a te
 
 Leave the OpenTelemetry status of successful operations at its default, `UNSET` (`codes.Unset` in Go). Do not explicitly set `OK` on successful spans or write `UNSET` to reset an existing error status. This convention applies to RPC, execution-attempt, acquisition, executor-dial, release, and synthetic client-report and executor-report spans. Protocol status attributes such as a successful gRPC status code remain valid; they are separate from OpenTelemetry span status.
 
-Retain error status on failed operations. A successful parent does not inherit an error solely because a child failed. Worker integration tests and router completion-report tests assert that successful spans remain unset.
+Retain error status on failed operations. A gRPC server span follows the OpenTelemetry gRPC conventions: only `UNKNOWN`, `DEADLINE_EXCEEDED`, `UNIMPLEMENTED`, `INTERNAL`, `UNAVAILABLE` and `DATA_LOSS` set error status, and a caller error such as `INVALID_ARGUMENT` leaves the status `UNSET` with the code in `rpc.grpc.status_code`. A successful parent does not inherit an error solely because a child failed. Worker integration tests and router completion-report tests assert that successful spans remain unset.
 
 ## Tooling per language
 

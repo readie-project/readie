@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import secrets
+import time
 import uuid
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 
@@ -20,6 +21,7 @@ MAX_REPORT_BYTES = 1024
 TOKEN_LENGTH = 43
 MAX_CORRELATION_LENGTH = 256
 MAX_TIMESTAMP = (1 << 63) - 1
+_NS_PER_SECOND = 1_000_000_000
 
 
 class ReportError(Exception):
@@ -36,6 +38,8 @@ class _Grant:
     execution_id: str
     request_id: str
     session_id: str
+    issued_wall_ns: int
+    issued_monotonic: float
     expires: float
     submission: bytes | None = None
 
@@ -56,13 +60,21 @@ class ClientReports:
         active_ttl: float,
         capacity: int,
         max_duration: float,
+        start_window: float,
+        clock_skew: float,
+        wall_ns: Callable[[], int] = time.time_ns,
     ) -> None:
         self._clock = clock
+        self._wall_ns = wall_ns
         self._tracer = tracer
         self._ttl = ttl
         self._active_ttl = active_ttl
         self._capacity = capacity
-        self._max_duration_ns = int(max_duration * 1_000_000_000)
+        self._max_duration_ns = int(max_duration * _NS_PER_SECOND)
+        # How long before the router reads the header a client may have started
+        # timing (serializing, connecting), and how far its wall clock may be off.
+        self._start_window_ns = int(start_window * _NS_PER_SECOND)
+        self._clock_skew_ns = int(clock_skew * _NS_PER_SECOND)
         self._grants: dict[bytes, _Grant] = {}
 
     @contextmanager
@@ -91,12 +103,16 @@ class ClientReports:
             key = _token_key(token)
             execution_id = uuid.uuid4().hex
             span.set_attribute("readie.execution_id", execution_id)
+            issued_monotonic = self._clock.now()
+            issued_wall_ns = self._wall_ns()
             self._grants[key] = _Grant(
                 parent=parent,
                 execution_id=execution_id,
                 request_id=header.request_id[:MAX_CORRELATION_LENGTH],
                 session_id=header.session_id[:MAX_CORRELATION_LENGTH],
-                expires=self._clock.now() + self._active_ttl,
+                issued_wall_ns=issued_wall_ns,
+                issued_monotonic=issued_monotonic,
+                expires=issued_monotonic + self._active_ttl,
             )
         try:
             yield token
@@ -124,10 +140,14 @@ class ClientReports:
             raise ReportError(grpc.StatusCode.PERMISSION_DENIED)
 
         grant = self._grants.get(_token_key(report.token))
-        if grant is None or grant.expires <= self._clock.now():
+        now = self._clock.now()
+        if grant is None or grant.expires <= now:
             raise ReportError(grpc.StatusCode.PERMISSION_DENIED)
 
-        self._validate(report)
+        # Advance the issuance wall anchor without letting a wall-clock step move
+        # the receipt window for this grant between submissions.
+        receipt_ns = grant.issued_wall_ns + int((now - grant.issued_monotonic) * _NS_PER_SECOND)
+        self._validate(report, issued_ns=grant.issued_wall_ns, receipt_ns=receipt_ns)
         # Construct a new message so hidden fields / state don't interfere with
         # report identification
         normalized_report = proxy_pb2.SubmitClientReportRequest(
@@ -173,16 +193,28 @@ class ClientReports:
         span.end(end_time=report.start_time_unix_ns + report.duration_ns)
         grant.submission = request_hash
 
-    def _validate(self, report: proxy_pb2.SubmitClientReportRequest) -> None:
+    def _validate(
+        self, report: proxy_pb2.SubmitClientReportRequest, *, issued_ns: int, receipt_ns: int
+    ) -> None:
+        start_ns = report.start_time_unix_ns
+        derived_end_ns = start_ns + report.duration_ns
+        earliest_start_ns = issued_ns - self._start_window_ns - self._clock_skew_ns
+        latest_start_ns = issued_ns + self._clock_skew_ns
+        latest_end_ns = receipt_ns + self._clock_skew_ns
         if (
-            report.start_time_unix_ns <= 0
-            or report.end_time_unix_ns <= 0
+            start_ns <= 0
+            or not earliest_start_ns <= start_ns <= latest_start_ns
+            or not start_ns <= report.end_time_unix_ns <= latest_end_ns
             or report.duration_ns > self._max_duration_ns
-            or report.start_time_unix_ns + report.duration_ns > MAX_TIMESTAMP
+            or derived_end_ns > min(MAX_TIMESTAMP, latest_end_ns)
         ):
             raise ReportError(grpc.StatusCode.INVALID_ARGUMENT)
 
-        if report.outcome not in proxy_pb2.ClientReportOutcome.values():
+        if report.outcome not in (
+            proxy_pb2.CLIENT_REPORT_OUTCOME_SUCCESS,
+            proxy_pb2.CLIENT_REPORT_OUTCOME_ERROR,
+            proxy_pb2.CLIENT_REPORT_OUTCOME_CANCELLED,
+        ):
             raise ReportError(grpc.StatusCode.INVALID_ARGUMENT)
         if report.error not in proxy_pb2.ClientReportError.values():
             raise ReportError(grpc.StatusCode.INVALID_ARGUMENT)

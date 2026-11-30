@@ -56,6 +56,9 @@ ignore = ["D107","D203","D213","PLR0913"]
 # A remote function importing inside its own body is the idiom, not a smell:
 # the import must run on the worker, not here.
 "examples/**" = ["T201","D100","D103","INP001","PLC0415"]
+# Benchmarks are scripts run by hand: they report on stdout/stderr and import
+# SDK internals to reach the transport directly.
+"benchmarks/**" = ["T201","INP001","PLR0912","PLR0915"]
 
 [tool.ruff.lint.flake8-tidy-imports]
 ban-relative-imports = "all"
@@ -67,7 +70,7 @@ convention = "google"
 python_version = "3.11"
 strict = true
 warn_unreachable = true
-files = ["src", "tests"]
+files = ["src", "tests", "benchmarks"]
 
 [[tool.mypy.overrides]]
 module = ["grpc.*", "cloudpickle.*", "readie._proto.*"]

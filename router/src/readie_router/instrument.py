@@ -1,9 +1,7 @@
-"""Structured logging.
+"""Configure structured logging and request correlation keys.
 
-The previous implementation used ``print`` - one line per response chunk, no
-level, no correlation. Every log line here carries the identifiers needed to
-follow one request across the router, the worker and the client, using the same
-key names the Go worker uses so the two services' logs join.
+Log context keys match the Go worker's so requests can be correlated across
+services. The process-owned trace provider is configured in ``telemetry.py``.
 """
 
 from __future__ import annotations
@@ -12,7 +10,6 @@ import logging
 from typing import Any, Literal
 
 import structlog
-from opentelemetry import trace
 from structlog.stdlib import BoundLogger
 
 # Attribute keys, shared with the Go worker's internal/logging package. Constants
@@ -73,11 +70,3 @@ def get_logger(name: str, **initial: Any) -> BoundLogger:
     """Return a logger bound to a component name and any initial context."""
     logger: BoundLogger = structlog.get_logger(name).bind(**initial)
     return logger
-
-
-def trace_exc(exc: BaseException, span: trace.Span | None, msg: str | None = None) -> None:
-    """Record an exception in the current span if it is active."""
-    span = span or trace.get_current_span()
-    if span.is_recording():
-        span.record_exception(exc)
-        span.set_status(trace.StatusCode.ERROR, description=f"{msg}: {exc}" if msg else str(exc))
