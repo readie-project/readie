@@ -459,16 +459,16 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, deps Deps) (*
 	if store, ok := artifacts.(checkpointStore); ok && cfg.CheckpointCacheDir != "" {
 		var checkpoints []artifact.Checkpoint
 		for _, id := range store.Checkpoints() {
-			checkpoint, err := artifacts.ResolveCheckpoint(id)
-			if err != nil {
-				return fail(fmt.Errorf("resolve checkpoint for cache: %w", err))
+			checkpoint, resolveErr := artifacts.ResolveCheckpoint(id)
+			if resolveErr != nil {
+				return fail(fmt.Errorf("resolve checkpoint for cache: %w", resolveErr))
 			}
 			checkpoints = append(checkpoints, checkpoint)
 		}
-		cache, err := artifact.NewCheckpointCache(cfg.CheckpointCacheDir, cfg.CheckpointCachePolicy,
+		cache, cacheErr := artifact.NewCheckpointCache(cfg.CheckpointCacheDir, cfg.CheckpointCachePolicy,
 			cfg.CheckpointCacheBudget, checkpoints, log)
-		if err != nil {
-			return fail(fmt.Errorf("init checkpoint cache: %w", err))
+		if cacheErr != nil {
+			return fail(fmt.Errorf("init checkpoint cache: %w", cacheErr))
 		}
 		manager.SetCheckpointCache(cache)
 		app.push("checkpoint cache", func(context.Context) error { return cache.Close() })
