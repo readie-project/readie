@@ -115,8 +115,9 @@ services:
             # checkpoints) or, for the manifest, a directory the worker cannot
             # read as a file.
             - type: bind
-              source: ./pipeline/out/cpu/checkpoints
+              source: ${READIE_CPU_CHECKPOINTS_DIR:-./pipeline/out/cpu/checkpoints}
               target: /var/lib/readie/checkpoints
+              read_only: true
               bind:
                   create_host_path: false
             - type: bind

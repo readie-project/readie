@@ -1029,3 +1029,38 @@ func TestCanonicalSpec_FingerprintsIdenticallyToAContainerWithARealNetwork(t *te
 		runsc.Fingerprint(canonicalSpec, overlay, network, gpu),
 		"a real, per-sandbox netns path must never change the fingerprint")
 }
+
+func TestAcquire_CheckpointCacheHitPinsFilesUntilSandboxRemoval(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	checkpoint, err := f.artifacts.ResolveCheckpoint("checkpoint_1")
+	require.NoError(t, err)
+	cache, err := artifact.NewCheckpointCache(t.TempDir(), "lru", 0, []artifact.Checkpoint{checkpoint}, logging.Discard())
+	require.NoError(t, err)
+	f.manager.SetCheckpointCache(cache)
+
+	handle, err := f.manager.Acquire(ctx, container.AcquireRequest{CheckpointID: checkpoint.ID})
+	require.NoError(t, err)
+	require.Equal(t, checkpoint.ID, handle.CheckpointID)
+	require.ErrorContains(t, cache.Close(), "still in use")
+	require.NoError(t, f.manager.Destroy(ctx, registry.ExecutionRef{}, handle.ID))
+	require.NoError(t, cache.Close())
+}
+
+func TestAcquire_CheckpointCacheMissRestoresDiskInsteadOfStartingCold(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	checkpoint, err := f.artifacts.ResolveCheckpoint("checkpoint_1")
+	require.NoError(t, err)
+	cache, err := artifact.NewCheckpointCache(t.TempDir(), "lru", 1, []artifact.Checkpoint{checkpoint}, logging.Discard())
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, cache.Close()) })
+	f.manager.SetCheckpointCache(cache)
+
+	handle, err := f.manager.Acquire(ctx, container.AcquireRequest{CheckpointID: checkpoint.ID})
+	require.NoError(t, err)
+	require.Equal(t, checkpoint.ID, handle.CheckpointID)
+	state, ok := f.runtime.Get(handle.ID)
+	require.True(t, ok)
+	require.Equal(t, checkpoint.ID, state.StartedFrom)
+}

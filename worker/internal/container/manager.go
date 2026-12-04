@@ -203,6 +203,12 @@ type ManagerDeps struct {
 	Network network.Provisioner
 }
 
+// CheckpointCache selects and pins a cached copy until the sandbox is removed.
+// A nil release function indicates that the returned directory is on disk.
+type CheckpointCache interface {
+	Acquire(artifact.Checkpoint) (string, func())
+}
+
 // Manager owns executor container lifecycles.
 type Manager struct {
 	runtime   sandbox.Port
@@ -215,6 +221,7 @@ type Manager struct {
 	log       *slog.Logger
 	clock     clock.Clock
 	network   network.Provisioner
+	cache     CheckpointCache
 
 	// live tracks acquired containers so the worker can report its own load.
 	//
@@ -224,8 +231,9 @@ type Manager struct {
 	// nothing here is consulted to decide anything - but "how much of this
 	// worker is spoken for" cannot be answered without it, and asking the
 	// runtime on every report would mean an exec per scheduling tick.
-	mu   sync.Mutex
-	live map[string]Allocation
+	mu             sync.Mutex
+	live           map[string]Allocation
+	checkpointPins map[string]func()
 
 	// idleSince records when each currently-idle container was released for
 	// reuse, keyed by container ID. An entry exists only while the container is
@@ -316,19 +324,25 @@ func NewManager(deps ManagerDeps) (*Manager, error) {
 		clk = clock.NewSystem()
 	}
 	return &Manager{
-		runtime:   deps.Runtime,
-		reporter:  deps.Reporter,
-		layout:    deps.Layout,
-		names:     deps.Names,
-		fs:        deps.FS,
-		artifacts: deps.Artifacts,
-		spec:      deps.Spec,
-		log:       log,
-		clock:     clk,
-		network:   deps.Network,
-		live:      make(map[string]Allocation),
-		idleSince: make(map[string]time.Time),
+		runtime:        deps.Runtime,
+		reporter:       deps.Reporter,
+		layout:         deps.Layout,
+		names:          deps.Names,
+		fs:             deps.FS,
+		artifacts:      deps.Artifacts,
+		spec:           deps.Spec,
+		log:            log,
+		clock:          clk,
+		network:        deps.Network,
+		live:           make(map[string]Allocation),
+		idleSince:      make(map[string]time.Time),
+		checkpointPins: make(map[string]func()),
 	}, nil
+}
+
+// SetCheckpointCache attaches the cache during startup, before the worker serves.
+func (m *Manager) SetCheckpointCache(cache CheckpointCache) {
+	m.cache = cache
 }
 
 // Acquire readies a container for an execution, creating one or resuming the
@@ -456,14 +470,31 @@ func (m *Manager) resolve(checkpointID string) (string, artifact.Checkpoint, err
 // a downgrade so that callers report the truth to the router.
 func (m *Manager) start(ctx context.Context, id string, checkpoint artifact.Checkpoint, log *slog.Logger) (string, error) {
 	if checkpoint.ID != "" {
-		err := m.runtime.Start(ctx, id, sandbox.StartSpec{
-			CheckpointID:  checkpoint.ID,
-			CheckpointDir: checkpoint.Dir,
-		})
+		path, source := checkpoint.Dir, "disk"
+		var release func()
+		if m.cache != nil {
+			path, release = m.cache.Acquire(checkpoint)
+			if release != nil {
+				source = "memory"
+			}
+		}
+		err := m.restore(ctx, id, checkpoint.ID, path, source, log)
 		if err == nil {
-			log.Info("container restored from checkpoint",
-				logging.KeyCheckpoint, checkpoint.ID)
+			if release != nil {
+				m.mu.Lock()
+				m.checkpointPins[id] = release
+				m.mu.Unlock()
+			}
 			return checkpoint.ID, nil
+		}
+		if release != nil {
+			release()
+			log.Warn("cached checkpoint launch failed; retrying from disk",
+				logging.KeyCheckpoint, checkpoint.ID, logging.KeyError, err)
+			err = m.restore(ctx, id, checkpoint.ID, checkpoint.Dir, "disk", log)
+			if err == nil {
+				return checkpoint.ID, nil
+			}
 		}
 		log.Warn("checkpoint restore failed, falling back to a cold start",
 			logging.KeyCheckpoint, checkpoint.ID, logging.KeyError, err)
@@ -477,6 +508,19 @@ func (m *Manager) start(ctx context.Context, id string, checkpoint artifact.Chec
 }
 
 // resume re-applies an existing container's resource limits.
+func (m *Manager) restore(ctx context.Context, id, checkpointID, path, source string, log *slog.Logger) error {
+	started := m.clock.Now()
+	if err := m.runtime.Start(ctx, id, sandbox.StartSpec{
+		CheckpointID: checkpointID, CheckpointDir: path,
+	}); err != nil {
+		return err
+	}
+	log.Info("container restored from checkpoint",
+		logging.KeyCheckpoint, checkpointID, "checkpoint_source", source,
+		"restore_launch_ms", float64(m.clock.Now().Sub(started))/float64(time.Millisecond))
+	return nil
+}
+
 func (m *Manager) resume(ctx context.Context, req AcquireRequest) (Handle, error) {
 	log := m.log.With(logging.KeyContainerID, req.ContainerID, logging.KeyRequestID, req.Ref.RequestID)
 
@@ -566,6 +610,14 @@ func (m *Manager) Destroy(ctx context.Context, ref registry.ExecutionRef, id str
 	// Removal is forced so a container that refused to stop still goes away.
 	if err := m.runtime.Remove(ctx, id, true); err != nil && !errors.Is(err, sandbox.ErrNotFound) {
 		errs = append(errs, fmt.Errorf("remove container %s: %w", id, err))
+	} else {
+		m.mu.Lock()
+		release := m.checkpointPins[id]
+		delete(m.checkpointPins, id)
+		m.mu.Unlock()
+		if release != nil {
+			release()
+		}
 	}
 
 	// After Remove, not before: the sentry holds the namespace open for the

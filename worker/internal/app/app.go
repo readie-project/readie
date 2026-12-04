@@ -456,6 +456,24 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, deps Deps) (*
 	}
 	cancelCleanup()
 
+	if store, ok := artifacts.(checkpointStore); ok && cfg.CheckpointCacheDir != "" {
+		var checkpoints []artifact.Checkpoint
+		for _, id := range store.Checkpoints() {
+			checkpoint, resolveErr := artifacts.ResolveCheckpoint(id)
+			if resolveErr != nil {
+				return fail(fmt.Errorf("resolve checkpoint for cache: %w", resolveErr))
+			}
+			checkpoints = append(checkpoints, checkpoint)
+		}
+		cache, cacheErr := artifact.NewCheckpointCache(cfg.CheckpointCacheDir, cfg.CheckpointCachePolicy,
+			cfg.CheckpointCacheBudget, checkpoints, log)
+		if cacheErr != nil {
+			return fail(fmt.Errorf("init checkpoint cache: %w", cacheErr))
+		}
+		manager.SetCheckpointCache(cache)
+		app.push("checkpoint cache", func(context.Context) error { return cache.Close() })
+	}
+
 	// 6. Listener and services. Health starts NOT_SERVING.
 	listener, err := deps.Listen("tcp", cfg.ListenAddr)
 	if err != nil {

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -162,6 +163,9 @@ type Config struct {
 	// loudly; false keeps them and only warns, tolerating restores that fall back
 	// to cold starts. See verifyCheckpointCompat in internal/app.
 	CheckpointStrictCompat bool
+	CheckpointCacheDir     string
+	CheckpointCachePolicy  string
+	CheckpointCacheBudget  int64
 
 	// WorkerFlavor is "cpu" (CPU-only) or "gpu" (CPU + GPU). It is advertised to
 	// the router, which routes GPU requests only to gpu workers and prefers cpu
@@ -278,6 +282,8 @@ func Load(getenv Getenv) (Config, error) {
 		RuntimeCommandTimeout:  30 * time.Second,
 		CheckpointTimeout:      5 * time.Minute,
 		CheckpointStrictCompat: true,
+		CheckpointCacheDir:     strings.TrimSpace(getenv("CHECKPOINT_CACHE_DIR")),
+		CheckpointCachePolicy:  valueOr(strings.ToLower(strings.TrimSpace(getenv("CHECKPOINT_CACHE_POLICY"))), "lru"),
 
 		ChunkSize: DefaultChunkSize,
 
@@ -370,6 +376,18 @@ func (c Config) Validate() error {
 			errs = append(errs, fmt.Errorf("%w: %s %q must be an absolute path",
 				ErrInvalidEnv, f.name, f.value))
 		}
+	}
+
+	if c.CheckpointCacheDir != "" && !filepath.IsAbs(c.CheckpointCacheDir) {
+		errs = append(errs, fmt.Errorf("%w: CHECKPOINT_CACHE_DIR must be an absolute path", ErrInvalidEnv))
+	}
+	switch c.CheckpointCachePolicy {
+	case "", "lru", "lfu":
+	default:
+		errs = append(errs, fmt.Errorf("%w: CHECKPOINT_CACHE_POLICY must be lru or lfu", ErrInvalidEnv))
+	}
+	if c.CheckpointCacheBudget < 0 {
+		errs = append(errs, fmt.Errorf("%w: CHECKPOINT_CACHE_BUDGET cannot be negative", ErrInvalidEnv))
 	}
 
 	// An overlay covering every mount would keep the executor's socket in the
@@ -472,6 +490,13 @@ func applyDurationOverrides(getenv Getenv, cfg *Config) error {
 // accepts a plain byte count or a size suffix ("8Gi", "512Mi"), because a byte
 // count for a memory budget is unreadable in a compose file.
 func applyIntOverrides(getenv Getenv, cfg *Config) error {
+	if raw := strings.TrimSpace(getenv("CHECKPOINT_CACHE_BUDGET")); raw != "" {
+		bytes, err := parseBytes(raw)
+		if err != nil {
+			return fmt.Errorf("%w: CHECKPOINT_CACHE_BUDGET=%q: %w", ErrInvalidEnv, raw, err)
+		}
+		cfg.CheckpointCacheBudget = bytes
+	}
 	if raw := strings.TrimSpace(getenv("WORKER_MEM_TOTAL")); raw != "" {
 		bytes, err := parseBytes(raw)
 		if err != nil {
@@ -539,6 +564,9 @@ func parseBytes(raw string) (int64, error) {
 			n, err := strconv.ParseInt(strings.TrimSpace(rest), 10, 64)
 			if err != nil {
 				return 0, err
+			}
+			if n > math.MaxInt64/s.scale || n < math.MinInt64/s.scale {
+				return 0, strconv.ErrRange
 			}
 			return n * s.scale, nil
 		}

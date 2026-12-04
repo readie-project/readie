@@ -1,0 +1,64 @@
+services:
+  router:
+    build:
+      context: ./router
+      network: "${READIE_RESTORE_BUILD_NETWORK:-default}"
+      ulimits:
+        nofile:
+          soft: 65536
+          hard: 65536
+    environment:
+      AUTH_TOKEN: "${READIE_AUTH_TOKEN:?Run the benchmark through run.sh}"
+      CATALOGUE_DIR: /var/lib/readie/catalogues
+    ports:
+      - "127.0.0.1::50051"
+    volumes:
+      - type: bind
+        source: "${READIE_RESTORE_CATALOGUE_DIR:?Set the matching catalogue directory}"
+        target: /var/lib/readie/catalogues
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: [CMD, grpcurl, -plaintext, "router:50051", grpc.health.v1.Health/Check]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  worker:
+    image: "${READIE_RESTORE_WORKER_IMAGE:?Set the matching worker image tag}"
+    pull_policy: never
+    privileged: true
+    security_opt:
+      - apparmor=unconfined
+      - seccomp=unconfined
+    init: true
+    stop_grace_period: 35s
+    depends_on:
+      router:
+        condition: service_healthy
+    environment:
+      SANDBOX_IGNORE_CGROUPS: "true"
+      WORKER_MEM_TOTAL: 4Gi
+      WORKER_MAX_EXECUTORS: "2"
+    volumes:
+      - worker-shared:/shared
+      - type: bind
+        source: "${READIE_CPU_CHECKPOINTS_DIR:?Set the checkpoint directory}"
+        target: /var/lib/readie/checkpoints
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: "${READIE_RESTORE_MANIFEST:?Set the matching manifest path}"
+        target: /var/lib/readie/manifest.json
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: [CMD, grpcurl, -plaintext, "worker:50052", grpc.health.v1.Health/Check]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+volumes:
+  worker-shared:
