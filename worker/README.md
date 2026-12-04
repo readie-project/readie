@@ -582,6 +582,22 @@ pipeline to match a worker's environment wastes work if a second worker or the
 next redeploy drifts again. Restart the worker after the change. No code change
 or image rebuild is required.
 
+### Memory-backed checkpoint cache
+
+Set `CHECKPOINT_CACHE_DIR` to a writable worker-private tmpfs directory to
+enable caching. Keep the disk checkpoint mount and its matching manifest.
+`CHECKPOINT_CACHE_POLICY` accepts `lru` (default) or `lfu`. LFU breaks equal
+access counts by recency. `CHECKPOINT_CACHE_BUDGET` is a byte limit and accepts
+suffixes such as `512Mi`. With a positive budget, misses restore from disk and
+can stage a copy in the background. Checkpoints larger than the budget and
+checkpoints that cannot fit without evicting a pinned entry stay on disk.
+A zero or omitted budget preloads every installed checkpoint before the
+worker starts serving. If the copies do not fit in the mount, startup fails.
+
+The worker pins cached files until the sandbox is removed so eviction cannot
+interrupt a detached restore. The `checkpoint_source` field on a successful
+restore launch reports `memory` or `disk`.
+
 ### Confirming that a request restored from a checkpoint
 
 To distinguish a restore from a cold start, check the following in order:
@@ -591,7 +607,9 @@ To distinguish a restore from a cold start, check the following in order:
   the worker drops every checkpoint at boot, so no restore is attempted for the
   life of that process, regardless of what an individual request asks for.
 - **Per-request worker logs.** A restore logs `"container restored from
-  checkpoint"` (INFO) and names the checkpoint. A cold start logs one of two
+  checkpoint"` (INFO) and names the checkpoint. The `restore_launch_ms`
+  field measures how long the worker took to launch detached restore. A cold
+  start logs one of two
   WARN messages, each naming the underlying error:
   - `"cannot resolve the requested checkpoint; starting cold"`: the requested id
     is not installed on this worker.

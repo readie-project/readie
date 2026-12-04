@@ -76,7 +76,7 @@ The worker reads environment variables only, plus a `.env` file in its working d
 | `WORKER_ID` | `worker-1` | Unique ID the worker registers under. Must be unique for each worker in a fleet. |
 | `WORKER_FLAVOR` | `cpu` (image build arg) | `cpu` or `gpu`. Sent to the router, which sends GPU calls only to `gpu` workers. |
 
-The checkpoint and root filesystem location is fixed at `/var/lib/readie` inside the image. It cannot be changed with a setting.
+The worker reads checkpoints and the root filesystem under `/var/lib/readie`. The Compose variable `READIE_CPU_CHECKPOINTS_DIR` sets the host directory mounted at `/var/lib/readie/checkpoints` for the CPU worker. It defaults to `./pipeline/out/cpu/checkpoints`.
 
 ### Capacity
 
@@ -123,6 +123,9 @@ Each sandbox is also limited to half a CPU (quota 50000 per period 100000) and 1
 | Variable | Default | Description |
 | --- | --- | --- |
 | `CHECKPOINT_STRICT_COMPAT` | `true` | If the mounted checkpoints do not match this worker, `true` drops them (cold starts only, logged as an error). `false` keeps them and logs a warning, so restores that fail fall back to cold starts. |
+| `CHECKPOINT_CACHE_DIR` | empty | Writable worker-private tmpfs directory. An empty value disables the cache. |
+| `CHECKPOINT_CACHE_POLICY` | `lru` | Evict the least recently used or least frequently used checkpoint. Set `lru` or `lfu`. |
+| `CHECKPOINT_CACHE_BUDGET` | `0` | Maximum total size of cached checkpoint files in bytes. Accepts suffixes such as `512Mi`. Zero preloads every checkpoint. |
 | `CHECKPOINT_TIMEOUT` | `5m` | Longest a checkpoint operation may take. |
 
 ### Timeouts

@@ -90,6 +90,26 @@ The `SANDBOX_NETWORK` setting on the worker has three values:
 
 The value is part of a checkpoint's compatibility check. Checkpoints are captured under one setting and restore only under the same setting. If you change the value on the worker, the checkpoints no longer match, and by default the worker drops them (see [Configure strict checkpoint checking](#configure-strict-checkpoint-checking)). The `make capture` target does not forward `SANDBOX_NETWORK`, so a custom value for the pipeline requires a change to how the pipeline runs. Keep the value at `sandbox` unless you build and run your own generation.
 
+## Change the CPU checkpoint mount
+
+Set `READIE_CPU_CHECKPOINTS_DIR` to an existing absolute directory before starting Compose. Keep the matching manifest and worker image from the same generation. For a disk and memory comparison, see [Compare disk and memory-backed restores](/docs/contributing/build-checkpoints#compare-disk-and-memory-backed-restores).
+
+## Enable the CPU checkpoint cache
+
+Add `docker-compose.checkpoint-cache.yml` to the Compose files for the deployment.
+
+```bash
+READIE_CHECKPOINT_CACHE_BUDGET=512Mi READIE_CHECKPOINT_CACHE_POLICY=lfu \
+  docker compose -f docker-compose.yml -f docker-compose.local.yml \
+    -f docker-compose.checkpoint-cache.yml up -d
+```
+
+The override mounts a worker-private tmpfs. Set
+`READIE_CHECKPOINT_CACHE_MOUNT_SIZE` to change its capacity. Give the mount room
+for the cache budget plus filesystem overhead. With an unset budget or a budget
+of zero, size the mount for all installed checkpoints. Keep the disk-backed
+checkpoint directory mounted so requests can restore from disk on a miss.
+
 ## Configure strict checkpoint checking
 
 When the worker starts, it compares its own sandbox settings and gVisor version with the values recorded when the checkpoints were captured.

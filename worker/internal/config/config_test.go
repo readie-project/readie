@@ -278,3 +278,29 @@ func TestLoad_ZeroIdleTTLIsAllowed(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, cfg.SandboxIdleTTL)
 }
+
+func TestLoad_CheckpointCacheValidatesPolicyDirectoryAndBudget(t *testing.T) {
+	env := validEnv()
+	env["CHECKPOINT_CACHE_DIR"] = "/run/checkpoint-cache"
+	env["CHECKPOINT_CACHE_POLICY"] = "LFU"
+	env["CHECKPOINT_CACHE_BUDGET"] = "512Mi"
+	cfg, err := load(t, env)
+	require.NoError(t, err)
+	assert.Equal(t, "/run/checkpoint-cache", cfg.CheckpointCacheDir)
+	assert.Equal(t, "lfu", cfg.CheckpointCachePolicy)
+	assert.EqualValues(t, 512<<20, cfg.CheckpointCacheBudget)
+
+	for _, invalid := range []struct{ key, value string }{
+		{"CHECKPOINT_CACHE_DIR", "relative"},
+		{"CHECKPOINT_CACHE_POLICY", "fifo"},
+		{"CHECKPOINT_CACHE_BUDGET", "-1"},
+		{"CHECKPOINT_CACHE_BUDGET", "9223372036854775807Gi"},
+	} {
+		t.Run(invalid.key+"="+invalid.value, func(t *testing.T) {
+			bad := validEnv()
+			bad[invalid.key] = invalid.value
+			_, err := load(t, bad)
+			require.ErrorContains(t, err, invalid.key)
+		})
+	}
+}

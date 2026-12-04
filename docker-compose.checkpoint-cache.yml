@@ -1,0 +1,8 @@
+services:
+    worker:
+        environment:
+            CHECKPOINT_CACHE_DIR: /var/lib/readie/checkpoint-cache
+            CHECKPOINT_CACHE_POLICY: ${READIE_CHECKPOINT_CACHE_POLICY:-lru}
+            CHECKPOINT_CACHE_BUDGET: ${READIE_CHECKPOINT_CACHE_BUDGET:-0}
+        tmpfs:
+            - /var/lib/readie/checkpoint-cache:mode=0700,size=${READIE_CHECKPOINT_CACHE_MOUNT_SIZE:-4g}

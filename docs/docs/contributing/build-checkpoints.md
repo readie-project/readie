@@ -160,6 +160,46 @@ Packages must be installed by the image build, not by the capture step. The work
 
 The router reads the catalogue to choose a checkpoint for each request. The compose files mount `catalogues/` read-only, so restart the router after replacing a catalogue. The `make clean-artifacts` target removes the manifest and checkpoints for a flavor.
 
+## Compare disk and memory-backed restores
+
+For policy-based caching, see [Enable the CPU checkpoint cache](/docs/contributing/configure-services#enable-the-cpu-checkpoint-cache). To compare the same checkpoint from two storage sources directly, use the benchmark below.
+
+The CPU worker mounts its checkpoint directory read-only. Set `READIE_CPU_CHECKPOINTS_DIR` to an existing absolute path to use a different source. The benchmark script starts a dedicated router and worker, uses a loopback SDK connection, and tears down its Compose project after the run.
+
+From the repository root on a Linux/amd64 host with Docker Compose, OpenSSL, and Python 3.12, select a matching CPU generation. In this example the generation uses the default output paths. Set the worker image to the tag printed by `make generation`.
+
+```bash
+export READIE_RESTORE_WORKER_IMAGE=readie-worker-cpu:YOUR_GENERATION_TAG
+export READIE_RESTORE_MANIFEST="$PWD/pipeline/out/cpu/manifest.json"
+export READIE_RESTORE_CATALOGUE_DIR="$PWD/catalogues"
+disk="$PWD/pipeline/out/cpu/checkpoints"
+checkpoint=checkpoint_0
+
+READIE_CPU_CHECKPOINTS_DIR="$disk" \
+  worker/tools/restore-benchmark/run.sh "$checkpoint" 10
+```
+
+Check that `/dev/shm` is a tmpfs and has room for the selected checkpoint. Copy only that checkpoint into a private directory and run the same probe.
+
+```bash
+findmnt -no FSTYPE /dev/shm
+df -h /dev/shm
+du -sh "$disk/$checkpoint"
+
+memory=$(mktemp -d /dev/shm/readie-restore.XXXXXX)
+cp -r "$disk/$checkpoint" "$memory/"
+READIE_CPU_CHECKPOINTS_DIR="$memory" \
+  worker/tools/restore-benchmark/run.sh "$checkpoint" 10
+```
+
+The probe checks the SDK result and verifies that the worker reported the requested checkpoint for every call. Compare the median SDK latency across both runs. Repeat in reverse order and record whether disk data was already in the filesystem cache. Keep the same checkpoint, worker image, manifest, and catalogue in both conditions. Save the reports printed by the probe, then remove your private checkpoint copy.
+
+To exercise the cache with the same benchmark, keep `READIE_CPU_CHECKPOINTS_DIR`
+pointed at disk and set `READIE_RESTORE_USE_CACHE=1`. Pass the policy, budget,
+and tmpfs size through the same Compose variables as the deployment. The report
+lists the checkpoint source of each restore. With a nonzero budget, the first
+call reads from disk and subsequent calls report memory after staging completes.
+
 ## Verify
 
 After `make capture`, confirm that the target printed the captured checkpoint names. After starting the stack, confirm that the worker log reports the checkpoints:
