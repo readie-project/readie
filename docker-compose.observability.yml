@@ -1,0 +1,25 @@
+x-otlp-env: &otlp-env
+  OTEL_TRACES_EXPORTER: "${OTEL_TRACES_EXPORTER:-otlp}"
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://telemetry-agent:4317
+  OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+
+services:
+  router:
+    environment: *otlp-env
+  worker:
+    environment: *otlp-env
+  worker-gpu:
+    environment: *otlp-env
+
+  telemetry-agent:
+    image: otel/opentelemetry-collector-contrib
+    container_name: otel-agent
+    restart: unless-stopped
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./otel-collector-config.yaml:/etc/otelcol-contrib/config.yaml:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      GRAFANA_OTLP_ENDPOINT: ${GRAFANA_OTLP_ENDPOINT:?required}
+      GRAFANA_OTLP_AUTH: ${GRAFANA_OTLP_AUTH:?required}

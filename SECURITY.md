@@ -56,7 +56,7 @@ the host kernel. The worker adds the following controls:
   `SANDBOX_NETWORK` straight through to `runsc --network` and defaults to
   `sandbox` when the variable is unset. A deployment therefore gets real, routed
   network access by default, because installing packages at request time (`uv pip
-  install` reaching PyPI) is the common case this project is built around. Set
+install` reaching PyPI) is the common case this project is built around. Set
   `SANDBOX_NETWORK=none` explicitly for the strict, network-isolated posture;
   `none` is a deliberate opt-out and not the default. In every mode, packages
   installed at request time carry the supply-chain risk of an unpinned or
@@ -116,6 +116,68 @@ secured, by design (the "external only" boundary). They remain plaintext with no
 authentication. Run the router-to-worker mesh on a private network, and do not
 expose the worker's port. Do not expose the router's port to anyone you would not
 give a shell to.
+
+### Telemetry export
+
+The base Compose stack disables trace export by default and requires no Grafana
+credentials. The [observability overlay](docs/docs/contributing/view-traces.md)
+configures only the router and CPU/GPU workers to send traces by plaintext
+OTLP/gRPC to `telemetry-agent:4317` on the private container network.
+The collector has no published host port. It owns batching, backend routing, and
+Grafana authentication through collector-only `GRAFANA_OTLP_ENDPOINT` and
+`GRAFANA_OTLP_AUTH`. Do not forward these credentials or the service telemetry
+environment into executor sandboxes.
+
+For a collector outside this trusted network, configure its TLS listener and
+use an `https://` exporter endpoint with CA and optional client certificates.
+Exporter TLS is separate from inbound service RPC security. See
+[Configure tracing](https://readie.org/docs/contributing/configure-services#configure-tracing).
+Disabling client completion reports does not disable server tracing; server
+operators control sampling and SDK/exporter disabling independently.
+
+### Executor telemetry
+
+The executor has no collector connection or OpenTelemetry dependency. After its
+result, it writes a bounded JSON trailer over the existing Unix socket. The
+worker waits for its local gRPC end notification before collecting it and reconstructs sampled spans with
+`readie.telemetry.source=executor_report` under a worker-selected trace context.
+The worker never unpickles the result or accepts executor-selected trace IDs.
+
+The [telemetry trailer contract](docs/docs/architecture/executor-protocol.md#telemetry-trailer)
+bounds size, phases, socket time and concurrent readers. Validation checks required
+fields, integer bounds, intervals, clock placement, and allowlisted categories.
+No arguments, results, output, package specifications, or exception text enter
+spans or telemetry diagnostics. Missing, invalid, or dropped telemetry does not
+change the completed execution result or trigger a retry.
+
+User code shares the executor process, so timings remain untrusted assertions.
+Do not use them for billing or authoritative availability data. Crashes and
+incomplete results can lose all executor observations.
+
+### Client telemetry
+
+The collector remains private. Opted-in clients submit bounded completion reports
+to `ProxyService/SubmitClientReport` on the router. The RPC follows the same
+bearer authentication policy as execution and additionally requires an opaque,
+256-bit per-execution capability delivered in initial metadata. Capabilities
+bind reports to server-held trace context, not client-chosen request or span IDs.
+The router ignores incoming public trace context, sampling flags, and baggage;
+router-to-worker propagation remains enabled.
+
+Capabilities and idempotency records are bounded and process-local. Expiry,
+restarts, rate limits, and queue overflow can lose reports. Identical retries do
+not emit additional spans; conflicting submissions are rejected. NGINX applies
+separate body and per-IP rate limits, and the router validates a decoded report
+of at most 1 KiB. These controls do not provide tenant quotas or durable delivery.
+Never log report bodies or capabilities.
+
+The router checks the start against grant issuance and both the reported and
+monotonic-derived ends against receipt. See the [validation window](router/README.md#client-completion-reports).
+Reports include timestamps, monotonic duration, outcome, and allowlisted error
+categories, not exception messages, types, tracebacks, arguments, or results.
+Synthetic child spans carry `readie.telemetry.source=client_report`. A capability
+proves authorization to report for an execution, not the truth of a report.
+Do not use these observations for billing or authoritative availability data.
 
 ### The playground service
 

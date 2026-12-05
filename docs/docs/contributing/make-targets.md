@@ -73,6 +73,10 @@ make pipeline-test
 make pipeline-corpus FLAVOR=gpu ARGS="--total 500"   # append 500 new items to the flavor's corpus
 ```
 
+The worker's lint target pins `GOTOOLCHAIN=go1.26.0`, matching `worker/go.mod`.
+Run `make worker-tools` to install the compatible `golangci-lint` release pinned
+in `worker/Makefile`, including after a toolchain update.
+
 `pipeline-corpus` forwards to the pipeline's own `corpus` target. It needs the `corpus` extra and the credentials listed in [Configuration reference](/docs/contributing/configuration-reference#pipeline). `make generation` does not build a corpus.
 
 See [Repo map](/docs/contributing/repo-map) for the contents of each component.
@@ -84,7 +88,7 @@ Generated code is committed. After editing a `.proto` file, run `make protos` an
 | Target | What it does |
 | --- | --- |
 | `protos` | Regenerate all gRPC stubs (Python and Go). |
-| `protos-python` | Regenerate the router and client Python stubs. |
+| `protos-python` | Regenerate the router and client Python stubs with the generator from each component's lockfile. |
 | `protos-go` | Regenerate the worker's Go stubs. |
 | `protos-lint` | Lint and format-check the protos with `buf`. |
 | `protos-fmt` | Format the protos in place. |
@@ -117,7 +121,9 @@ These targets wrap Docker Compose. See [Run the stack locally](/docs/contributin
 | --- | --- |
 | `run-local` | Start NGINX, the router and a worker with `docker-compose.yml` plus `docker-compose.local.yml` (plaintext on port 50051). |
 | `run-prod` | Same, with `docker-compose.prod.yml` (TLS on port 443). |
-| `shutdown` | Stop the containers with `docker compose down --remove-orphans`. |
+| `run-local-instrumented` | `run-local` with `docker-compose.observability.yml` last, which adds the trace collector and enables trace export. Requires `GRAFANA_OTLP_ENDPOINT` and `GRAFANA_OTLP_AUTH`. See [View traces in Grafana](/docs/contributing/view-traces). |
+| `run-prod-instrumented` | `run-prod` with `docker-compose.observability.yml` last. Like `run-prod`, it omits `docker-compose.auth.yml`; see [Deploy with TLS](/docs/contributing/deploy-with-tls). |
+| `shutdown` | Stop the containers with `docker compose down --remove-orphans`. This also removes the trace collector. |
 
 ## Documentation targets
 

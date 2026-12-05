@@ -12,12 +12,14 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/joho/godotenv"
 
 	"github.com/readie-project/readie/worker/internal/app"
 	"github.com/readie-project/readie/worker/internal/config"
 	"github.com/readie-project/readie/worker/internal/logging"
+	"github.com/readie-project/readie/worker/internal/telemetry"
 )
 
 func main() {
@@ -45,7 +47,25 @@ func run() error {
 		Out:    os.Stdout,
 	})
 
-	worker, err := app.New(ctx, cfg, log, app.Deps{})
+	tracingEnabled, err := telemetry.IsTracingEnabled(os.Getenv)
+	if err != nil {
+		return fmt.Errorf("load telemetry configuration: %w", err)
+	}
+	provider, err := telemetry.NewProvider(ctx, tracingEnabled)
+	if err != nil {
+		return fmt.Errorf("set up telemetry: %w", err)
+	}
+	defer func() {
+		// Final export must survive cancellation of the signal context.
+		flushCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if shutdownErr := provider.Shutdown(flushCtx); shutdownErr != nil {
+			log.Warn("could not shut down OpenTelemetry tracing", logging.KeyError, shutdownErr)
+		}
+	}()
+	tracer := provider.Tracer("worker")
+
+	worker, err := app.New(ctx, cfg, log, tracer, app.Deps{})
 	if err != nil {
 		return fmt.Errorf("build worker: %w", err)
 	}

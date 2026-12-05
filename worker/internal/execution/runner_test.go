@@ -3,6 +3,7 @@ package execution_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/readie-project/readie/worker/internal/container"
 	"github.com/readie-project/readie/worker/internal/execution"
@@ -80,7 +82,12 @@ func (f *fakeContainers) Acquire(_ context.Context, req container.AcquireRequest
 	if f.acquireErr != nil {
 		return container.Handle{}, f.acquireErr
 	}
-	return f.handle, nil
+	handle := f.handle
+	if req.ContainerID != "" {
+		handle.ID = req.ContainerID
+		handle.Created = false
+	}
+	return handle, nil
 }
 
 func (f *fakeContainers) Release(ctx context.Context, _ registry.ExecutionRef, _ container.Handle, outcome container.Outcome) error {
@@ -212,10 +219,12 @@ type pipeDialer struct {
 	replyDelay            time.Duration
 	holdOpen              bool
 	stallBeforeTerminator bool
+	telemetryGate         <-chan struct{}
 	// noReply closes the connection right after reading the request, before
 	// writing anything - the executor produced no response at all.
 	noReply     bool
 	dialErr     error
+	wrapConn    func(executor.Conn) executor.Conn
 	stop        chan struct{}
 	mu          sync.Mutex
 	requestBody []byte
@@ -247,6 +256,9 @@ func (d *pipeDialer) Dial(_ context.Context, _ string) (executor.Conn, error) {
 	d.mu.Unlock()
 	client, server := net.Pipe()
 	go d.serve(server)
+	if d.wrapConn != nil {
+		return d.wrapConn(client), nil
+	}
 	return client, nil
 }
 
@@ -277,6 +289,7 @@ func readFramedMessage(r io.Reader) ([]byte, error) {
 }
 
 func (d *pipeDialer) serve(conn executor.Conn) {
+	started := time.Now()
 	defer func() { _ = conn.Close() }()
 
 	body, err := readFramedMessage(conn)
@@ -309,6 +322,24 @@ func (d *pipeDialer) serve(conn executor.Conn) {
 		// executor killed mid-reply. Version 1 could not tell this from a
 		// finished response.
 		_, _ = io.Copy(io.Discard, conn)
+		return
+	}
+	if _, err := conn.Write(executor.Terminator()); err != nil {
+		return
+	}
+	if d.telemetryGate != nil {
+		select {
+		case <-d.telemetryGate:
+		case <-d.stop:
+			return
+		}
+	}
+	duration := time.Since(started).Nanoseconds()
+	data, _ := json.Marshal(executor.Telemetry{
+		StartTimeUnixNS: started.UnixNano(), DurationNS: duration, Outcome: "success",
+		Phases: []executor.Phase{{Name: "receive", DurationNS: duration, Outcome: "success"}},
+	})
+	if _, err := conn.Write(append(executor.EncodeLength(len(data)), data...)); err != nil {
 		return
 	}
 	if _, err := conn.Write(executor.Terminator()); err != nil {
@@ -356,6 +387,7 @@ type harness struct {
 	dialer     *pipeDialer
 	registry   *fakeregistry.Recorder
 	sink       *fakesink.Sink
+	tracer     trace.Tracer
 }
 
 func newHarness(t *testing.T, cfg execution.RunnerConfig, tune func(*harness)) *harness {
@@ -382,7 +414,7 @@ func newHarness(t *testing.T, cfg execution.RunnerConfig, tune func(*harness)) *
 		cfg.SessionOptions.IdleTimeout = 200 * time.Millisecond
 	}
 
-	h.runner = execution.NewRunner(h.containers, h.dialer, h.registry, cfg, logging.Discard())
+	h.runner = execution.NewRunner(h.containers, h.dialer, h.registry, cfg, logging.Discard(), h.tracer)
 	return h
 }
 
@@ -795,7 +827,7 @@ func TestRun_RoutineSideChannelCancellationIsNotWarned(t *testing.T) {
 				FirstByteTimeout: 5 * time.Second,
 				IdleTimeout:      200 * time.Millisecond,
 			},
-		}, slog.New(handler))
+		}, slog.New(handler), nil)
 
 	_, err := h.runner.Run(context.Background(), request(), &chunkSource{}, h.sink)
 	require.NoError(t, err)
@@ -821,7 +853,7 @@ func TestRun_DoesNotOpenSandboxLogsForClientOutput(t *testing.T) {
 				FirstByteTimeout: 5 * time.Second,
 				IdleTimeout:      200 * time.Millisecond,
 			},
-		}, slog.New(handler))
+		}, slog.New(handler), nil)
 
 	_, err := h.runner.Run(context.Background(), request(), &chunkSource{}, h.sink)
 	require.NoError(t, err)

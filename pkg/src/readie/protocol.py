@@ -42,6 +42,7 @@ def to_config(
     disable_optimized_execution: bool = False,
     packages: tuple[str, ...] = (),
     checkpoint_id: str = "",
+    client_reports: bool = False,
 ) -> proxy_pb2.ExecutionConfig:
     """Build the per-call config message.
 
@@ -64,6 +65,7 @@ def to_config(
             )
             for b in budgets
         ],
+        client_reports=client_reports,
     )
 
 
@@ -92,6 +94,7 @@ class RequestEncoder:
         disable_optimized_execution: bool = False,
         packages: tuple[str, ...] = (),
         checkpoint_id: str = "",
+        client_reports: bool = False,
     ) -> Iterator[proxy_pb2.ClientExecutionRequest]:
         """Yield the header followed by the payload in chunks.
 
@@ -109,6 +112,7 @@ class RequestEncoder:
                 disable_optimized_execution=disable_optimized_execution,
                 packages=packages,
                 checkpoint_id=checkpoint_id,
+                client_reports=client_reports,
             ),
         )
 

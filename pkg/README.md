@@ -130,6 +130,34 @@ readie.configure(timeout=120.0, chunk_size=64 * 1024, stream_logs=True)
 | `timeout` | Deadline for a whole call, in seconds. The default is no deadline. |
 | `chunk_size` | Payload bytes per stream message. The default is 1 MiB. |
 | `stream_logs` | If true, print the function's output as it arrives instead of only on failure. The default is true. |
+| `client_reports` | Send best-effort completion timing and error classifications. The default is false. |
+
+## Completion reports
+
+Enable completion reports explicitly:
+
+```python
+import readie
+
+readie.configure(client_reports=True)
+```
+
+Reports contain start/end timestamps, monotonic elapsed time, success or
+cancellation, and a fixed error category. They contain no exception messages,
+class names, tracebacks, arguments, or results. Timing covers serialization,
+the remote call, result decoding, and output callbacks. It excludes the report
+upload and work outside `Client.call` or `Client.acall`.
+
+The built-in transports start reading the response without waiting for a report
+token. They can submit a report in the background if a token becomes available.
+Missing metadata or early cancellation can leave a call unreported. Custom
+transports and older services continue working without reports.
+
+A clock that runs far ahead of or behind the service, or a wall clock that moves
+backwards during a call, can cause the service to reject a report. A full queue
+or process exit can also lose reports. None of these changes a result or exception.
+Close the client to allow up to one second of draining; use `await client.aclose()`
+inside an event loop. Reports are diagnostic observations, not guaranteed records.
 
 ## When a remote function raises
 

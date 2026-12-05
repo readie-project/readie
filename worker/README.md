@@ -15,6 +15,11 @@ and the [executor protocol](https://readie.org/docs/architecture/executor-protoc
 
 ## Quick start
 
+The worker requires Go 1.26 or later, as declared in `go.mod`. Both the worker
+Docker builder and the pipeline's OCI spec builder use Go 1.26. The lint target
+pins the matching Go toolchain and a compatible `golangci-lint` release in the
+`Makefile`; rerun `make tools` after updating these pins.
+
 ```sh
 make tools     # install pinned protoc, protoc plugins, and golangci-lint
 make test      # go test -race ./...
@@ -45,6 +50,7 @@ internal/
   sandbox/             the runtime seam - stdlib only, no runtime knowledge
   runsc/               the only package that knows gVisor exists
   registry/            reporting worker and executor state to the router
+  telemetry/           process-owned OpenTelemetry bootstrap
   config/ logging/ clock/
   testutil/            fakes: fakesandbox, fakeregistry, fakeexecutor, fakesink
   integration/         end-to-end tests over bufconn
@@ -163,9 +169,9 @@ directory determines what the build can see.
 
 ## Request flow
 
-`execution.Runner.Run` owns one request. The executor response reader and the
-stats sampler publish to a single channel, and only the goroutine that called
-`Run` drains it into the `Sink`. gRPC streams are not safe for concurrent sends
+`execution.Runner.Run` owns one request. The executor response reader publishes
+to a channel, and only the goroutine that called `Run` drains it into the `Sink`.
+The stats sampler reports utilization separately through the registry. gRPC streams are not safe for concurrent sends
 and corrupt frames rather than failing cleanly, so this single-owner rule is
 required.
 
@@ -209,7 +215,110 @@ both groups together would deadlock.
 Cleanup runs through a deferred `Release` that reads an outcome variable. The
 zero value of that variable destroys the sandbox. Success is recorded on the
 final line, so every early return fails safe. The release context is detached
-so that cleanup survives the deadline that triggered it.
+so that cleanup survives the deadline that triggered it. After a complete result,
+a tracked finalizer waits for the worker's gRPC end notification, reads the trailer if sampled,
+closes the executor socket, and releases the container. The RPC does not wait for
+this work. A later call naming the same container waits for its prior finalizer;
+other containers proceed independently.
+
+## Tracing
+
+### Configuration
+
+The base Compose stack starts without a collector or Grafana credentials. It
+sets `OTEL_TRACES_EXPORTER=none` unless overridden. The optional
+[observability overlay](../docs/docs/contributing/view-traces.md) connects both
+worker flavors and the router to a private collector.
+
+`internal/telemetry` initializes tracing from standard, case-sensitive `OTEL_*`
+process environment variables. `main.run` loads the local `.env` outside
+production before initializing the SDK. Compose explicitly supplies the same
+telemetry mapping to CPU and GPU workers; arbitrary host variables are not
+forwarded.
+
+- `OTEL_SERVICE_NAME` defaults to `readie-worker`, independent of the network
+  hostname `SERVICE_NAME`. `OTEL_RESOURCE_ATTRIBUTES` adds resource attributes;
+  `OTEL_SERVICE_NAME` takes precedence over its `service.name` attribute.
+- `OTEL_EXPORTER_OTLP_ENDPOINT` defaults to `https://localhost:4317`. The observability
+  overlay sets `http://telemetry-agent:4317`. The worker lets the OTLP SDK
+  select its endpoint and security settings. SDK-native headers, CA
+  certificates, and client certificate/key variables configure collector TLS.
+- Only `OTEL_TRACES_EXPORTER=otlp` and `OTEL_EXPORTER_OTLP_PROTOCOL=grpc` are
+  supported for export. Unsupported selectors fail startup. `OTEL_SDK_DISABLED=true`
+  or `OTEL_TRACES_EXPORTER=none` disables recording and exporter creation,
+  including children of sampled parents.
+- Signal-specific `OTEL_EXPORTER_OTLP_TRACES_*` settings override generic
+  settings. Export timeout variables use milliseconds, default `10000`.
+- The SDK reads sampler and batch settings directly. Compose selects
+  `parentbased_traceidratio` with `READIE_TRACE_SAMPLE_RATIO`, default `1.0`,
+  so workers preserve the router's sampling decision. An always-on worker
+  sampler would instead record children of unsampled router spans.
+- Invalid exporter or resource setup fails startup. An unreachable collector
+  does not block service startup; export remains best-effort. After application
+  draining, tracer shutdown has a five-second deadline detached from signal
+  cancellation.
+
+Grafana credentials belong only on the collector, whose upstream deployment
+setting is `GRAFANA_OTLP_ENDPOINT`. Exporter configuration is not forwarded into
+executor sandboxes. See the shared [OpenTelemetry reference](https://readie.org/docs/contributing/configuration-reference#opentelemetry)
+for defaults and supported settings.
+
+### Spans
+
+`main.run` injects its OpenTelemetry tracer through `app.New` into the gRPC
+execution service and runner. A nil tracer uses a no-op implementation, so tests
+and workers without a tracing SDK retain the same execution behavior.
+
+The `ExecutionService/RequestExecution` server span extracts W3C `traceparent`
+and `tracestate` from incoming gRPC metadata to continue the router's trace.
+Each execution attempt has child spans for container acquisition and executor
+dialing. Background container release has its own span under the attempt; it
+retains that parent even when the request has ended or been cancelled.
+
+### Attributes and events
+
+Attributes identify requests, sessions, workers, containers, checkpoints, memory
+allocations, response byte counts, and the final gRPC status. Requested container
+and checkpoint IDs are separate from the IDs actually used. Events mark request
+receipt, container acquisition, executor connection, the first relayed response,
+completion, and the bounded retry after a possible OOM. Successful operations
+leave their OpenTelemetry status at the default `Unset`; the final gRPC status
+attribute is independent of span status. Failures record exception events and
+error status on the affected spans. A failed attempt can be retried
+without marking a successful request as failed, and a release failure does not
+change the RPC result.
+
+Payloads, results, function output, package specifications, and exception text
+from the executor are not included in spans.
+
+### Executor timings
+
+For recorded, sampled attempts, the finalizer waits for the worker's gRPC end
+notification, reads the executor's bounded JSON trailer, and reconstructs an INTERNAL
+`executor execution` child of the ended attempt, with children for `receive`,
+`decode`, `dns`, `invoke`, `serialize`, and `send`. The worker performs package
+installation before sending the request, so the executor no longer emits the
+recognized `install` phase. These spans use
+reported timestamps and monotonic durations, follow parent sampling, and carry
+`readie.telemetry.source=executor_report`. Function failures mark reported spans
+as errors without failing transport spans or changing container reuse.
+Eligibility is captured while the attempt span is active. With tracing disabled
+or the attempt unsampled, finalization closes the socket and releases the
+container without reading telemetry or acquiring a collector slot. A stalled
+trailer therefore adds no telemetry timeout to those calls' container reuse.
+
+The [telemetry trailer contract](../docs/docs/architecture/executor-protocol.md#telemetry-trailer)
+defines the size, phase, timing and concurrency limits. A saturated worker drops
+the trailer instead of waiting for a collector slot.
+Missing or invalid telemetry never triggers a retry or invalidates a result.
+Shutdown drains finalization before runtime and tracer teardown. An immediate
+same-container call can wait for finalization, including a stalled trailer's
+bounded timeout. To measure that cost on warm sessions, follow
+[`pkg/benchmarks/README.md`](../pkg/benchmarks/README.md). Crashes and incomplete
+results can lose executor telemetry.
+
+The sandbox does not contact the collector or receive trace context. Timings
+are untrusted observations, not billing or authoritative availability evidence.
 
 ## Sandbox lifecycle
 
@@ -299,9 +408,10 @@ The executor (`../executor/`) is the socket server. It binds
 `$EXECUTOR_DIR/executor.sock`, which the worker sees at
 `$WORKER_DIR/<id>/executor.sock` through the sandbox's one bind mount.
 
-Both directions are a sequence of length-prefixed chunks that ends with a
-zero-length chunk. The payload is cloudpickle: `{func, args, kwargs}` outbound
-and a result envelope inbound. `internal/executor` implements the worker side.
+Each message is a sequence of length-prefixed chunks ending with a zero-length
+chunk. Protocol 3 sends a cloudpickled `{func, args, kwargs}` request and two
+response messages: the cloudpickled result envelope, then worker-only JSON
+telemetry. Only the result body is forwarded over gRPC. `internal/executor` implements the worker side.
 The Python side is in `../executor/`. Both test suites decode
 `../executor/tests/data/frames.golden.json`, so the two implementations cannot
 drift apart. For the wire format, see the
@@ -591,12 +701,12 @@ To distinguish a restore from a cold start, check the following in order:
   the worker drops every checkpoint at boot, so no restore is attempted for the
   life of that process, regardless of what an individual request asks for.
 - **Per-request worker logs.** A restore logs `"container restored from
-  checkpoint"` (INFO) and names the checkpoint. A cold start logs one of two
+checkpoint"` (INFO) and names the checkpoint. A cold start logs one of two
   WARN messages, each naming the underlying error:
-  - `"cannot resolve the requested checkpoint; starting cold"`: the requested id
-    is not installed on this worker.
-  - `"checkpoint restore failed, falling back to a cold start"`: the id was
-    valid, but the restore call failed.
+    - `"cannot resolve the requested checkpoint; starting cold"`: the requested id
+      is not installed on this worker.
+    - `"checkpoint restore failed, falling back to a cold start"`: the id was
+      valid, but the restore call failed.
 - **The wire response, for router-side code.**
   `WorkerExecutionResponse.checkpoint_id` carries the checkpoint that the
   request ran against. An empty value means that the request cold-started. A

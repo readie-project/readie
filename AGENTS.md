@@ -19,7 +19,7 @@ offline. Everything talks gRPC over contracts in `protos/`.
 | ----------- | ------------ | ------------------------------------------------------------------------- |
 | `nginx`     | NGINX        | Client-facing proxy                                                       |
 | `router/`   | Python 3.13  | Placement, cluster registry                                               |
-| `worker/`   | Go 1.25      | Sandbox lifecycle, checkpoint/restore, executor I/O                       |
+| `worker/`   | Go 1.26      | Sandbox lifecycle, checkpoint/restore, executor I/O                       |
 | `executor/` | Python 3.12  | Runs _inside_ every sandbox; unpickles and calls the function             |
 | `pkg/`      | Python 3.12  | `readie-client`, the `@remote` SDK (imported and distributed as `readie`) |
 | `pipeline/` | Python 3.13  | Offline: corpus, package analysis, checkpoint planning, capture           |
@@ -143,6 +143,7 @@ There are three kinds of documentation, each with one audience:
 | A `.proto` file | `make protos` and `make docs-protos`; `protos/README.md` if a rule changes |
 | The executor wire protocol | `executor/README.md`; site `architecture/executor-protocol` and `contributing/changing-executor-protocol` |
 | A setting or environment variable (router, worker, executor, pipeline) | The component README; site `contributing/configuration-reference` and `contributing/configure-services` |
+| How to enable or configure trace export | `router/README.md` and `worker/README.md`; site `contributing/view-traces`, `contributing/configuration-reference`, and `contributing/configure-services` |
 | The SDK: `@remote` parameters, `Settings`, exceptions, messages | `pkg/README.md` (and `pkg/README.pypi.md` if its example changes); site `guides/sdk`, `guides/errors`, and the Get started pages that mention it. A `@remote` parameter also goes into the playground's `ReadieExecutionRequest` (`/run`) and the parameters of `run_python` in `playground/src/readie_playground/mcp_server.py` (`/mcp`) |
 | A Makefile target or variable | Its `##` help text; site `contributing/make-targets` |
 | The catalogue format or how the router selects a checkpoint | `catalogues/README.md`; site `concepts/flavors-and-catalogues`, `concepts/cost-model`, `architecture/placement` |

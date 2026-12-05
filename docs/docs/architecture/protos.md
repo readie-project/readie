@@ -62,6 +62,7 @@ Service on the router to handle execution requests from external clients
 | Method | Request | Response | Description |
 | ------ | ------- | -------- | ----------- |
 | `RequestExecution` | `stream ClientExecutionRequest` | `stream ClientExecutionResponse` | Bi-directional streaming RPC for streaming code execution input and output |
+| `SubmitClientReport` | `SubmitClientReportRequest` | `SubmitClientReportResponse` | Submit one logical report; identical retries are idempotent until expiry. |
 
 ### Message `ClientExecutionRequest`
 
@@ -100,6 +101,54 @@ Per-call configuration the client sends as the first message of a stream.
 | `disable_optimized_execution` | `bool` | When true, the router skips checkpoint restore for this call and always cold-starts. Session affinity (warm-container reuse) still applies; the router rejects this only when the session's warm container was itself restored from a checkpoint. |
 | `packages` | `repeated string` | PyPI requirement strings (PEP 508) the function needs installed. The router validates and dedupes them, drops any distribution the flavor's base image already carries, and the worker installs the rest before the call runs. |
 | `checkpoint_id` | `string` | When set, the router uses exactly this checkpoint instead of selecting one, and rejects the request if the flavor's catalogue has no such checkpoint. The worker still falls back to a cold start if the restore itself fails. Mutually exclusive with disable_optimized_execution. |
+| `client_reports` | `bool` | Opt in to a capability for one best-effort client completion report. |
+
+### Message `SubmitClientReportRequest`
+
+One immutable completion report, authorized by initial execution metadata.
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `token` | `string` | Opaque bearer capability. Never log this value. |
+| `start_time_unix_ns` | `int64` | Wall-clock start of the call, in nanoseconds since the Unix epoch. |
+| `end_time_unix_ns` | `int64` | Wall-clock end of the call, in nanoseconds since the Unix epoch. |
+| `duration_ns` | `uint64` | Measured with a monotonic clock, not by subtracting wall timestamps. |
+| `outcome` | `ClientReportOutcome` | Client-observed outcome. |
+| `error` | `ClientReportError` | Error category; unset unless the outcome is ERROR. |
+
+### Message `SubmitClientReportResponse`
+
+Acceptance acknowledges best-effort export, not durable backend delivery.
+
+### Enum `ClientReportError`
+
+Bounded classifications only; no exception messages or user data.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| `CLIENT_REPORT_ERROR_UNKNOWN` | 0 | Unset: the outcome is SUCCESS or CANCELLED. |
+| `CLIENT_REPORT_ERROR_REMOTE_EXECUTION` | 1 | The function raised an exception in the sandbox. |
+| `CLIENT_REPORT_ERROR_EMPTY_RESULT` | 2 | The stream ended without a result. |
+| `CLIENT_REPORT_ERROR_SERIALIZATION` | 3 | The client could not serialize the call or decode the result. |
+| `CLIENT_REPORT_ERROR_TIMEOUT` | 4 | The call exceeded its deadline. |
+| `CLIENT_REPORT_ERROR_AUTHORIZATION` | 5 | The service rejected the credentials. |
+| `CLIENT_REPORT_ERROR_INVALID_REQUEST` | 6 | The service rejected the request as invalid. |
+| `CLIENT_REPORT_ERROR_RESOURCE_EXHAUSTED` | 7 | The service had no capacity for the call. |
+| `CLIENT_REPORT_ERROR_SESSION_EXPIRED` | 8 | The session no longer exists. |
+| `CLIENT_REPORT_ERROR_UNAVAILABLE` | 9 | The service was unavailable. |
+| `CLIENT_REPORT_ERROR_TRANSPORT` | 10 | Another transport failure occurred. |
+| `CLIENT_REPORT_ERROR_CLIENT` | 11 | An unexpected failure occurred inside the client. |
+
+### Enum `ClientReportOutcome`
+
+Client-observed completion, independent of the server execution outcome.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| `CLIENT_REPORT_OUTCOME_UNKNOWN` | 0 | Unset. |
+| `CLIENT_REPORT_OUTCOME_SUCCESS` | 1 | The call returned a result. |
+| `CLIENT_REPORT_OUTCOME_ERROR` | 2 | The call raised an error. |
+| `CLIENT_REPORT_OUTCOME_CANCELLED` | 3 | The caller cancelled the call. |
 
 ## `registry.proto`
 

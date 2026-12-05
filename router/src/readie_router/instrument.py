@@ -1,9 +1,7 @@
-"""Structured logging.
+"""Configure structured logging and request correlation keys.
 
-The previous implementation used ``print`` - one line per response chunk, no
-level, no correlation. Every log line here carries the identifiers needed to
-follow one request across the router, the worker and the client, using the same
-key names the Go worker uses so the two services' logs join.
+Log context keys match the Go worker's so requests can be correlated across
+services. The process-owned trace provider is configured in ``telemetry.py``.
 """
 
 from __future__ import annotations
@@ -12,6 +10,7 @@ import logging
 from typing import Any, Literal
 
 import structlog
+from structlog.stdlib import BoundLogger
 
 # Attribute keys, shared with the Go worker's internal/logging package. Constants
 # rather than literals so the "request_id" / "requestId" / "request-id" drift
@@ -31,7 +30,7 @@ _LEVELS: dict[str, int] = {
 }
 
 
-def configure(
+def configure_logging(
     *,
     level: str = "info",
     fmt: Literal["json", "console"] = "json",
@@ -67,20 +66,7 @@ def configure(
     logging.basicConfig(level=_LEVELS[level], format="%(message)s", force=True)
 
 
-def get_logger(name: str, **initial: Any) -> structlog.stdlib.BoundLogger:
+def get_logger(name: str, **initial: Any) -> BoundLogger:
     """Return a logger bound to a component name and any initial context."""
-    logger: structlog.stdlib.BoundLogger = structlog.get_logger(name).bind(**initial)
-    return logger
-
-
-def discard_logger() -> structlog.stdlib.BoundLogger:
-    """Return a logger that writes nothing.
-
-    For tests that assert behaviour rather than output.
-    """
-    logger: structlog.stdlib.BoundLogger = structlog.wrap_logger(
-        None,
-        wrapper_class=structlog.make_filtering_bound_logger(logging.CRITICAL + 1),
-        processors=[],
-    )
+    logger: BoundLogger = structlog.get_logger(name).bind(**initial)
     return logger

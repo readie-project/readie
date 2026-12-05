@@ -25,7 +25,7 @@ binding before dispatch and return a clear error instead.
 
 ## Before you open a pull request
 
-CI runs only on pull requests that target `main` and on manual runs. It does not run on every push to a branch, so run the checks locally first. See [Set up your environment](/docs/contributing/setup).
+CI runs on pushes to `main`, on pull requests that target `main`, and on manual runs. Run the checks locally first. See [Set up your environment](/docs/contributing/setup).
 
 ```bash
 make lint type test
@@ -67,9 +67,9 @@ The workflow is `.github/workflows/ci.yml`. It defines these jobs:
 | `protos lint` | `buf lint`, `buf format --diff --exit-code`, and on pull requests `buf breaking` against `main`. |
 | `generated stubs are current` | Installs the pinned generators, runs `make protos`, and fails if the working tree changed. |
 | `framing fixture is current` | Regenerates `executor/tests/data/frames.golden.json` and fails if it changed. See [Change the executor protocol](/docs/contributing/changing-executor-protocol). |
-| `images build` | Builds the router and worker images and checks the pipeline Dockerfile. This job is currently switched off. |
+| `images build` | Renders the default Compose configuration without Grafana credentials. Checks that it keeps the worker mounts, omits the collector, and disables trace export on the router and workers, including under the `gpu` profile. Builds the router without Grafana credentials, builds the worker against a stub base, builds the pipeline's Go helper, and checks the pipeline Dockerfile. |
 
-None of these jobs can run real gVisor. CI never tests capturing a checkpoint or executing a function in a sandbox.
+The Compose check validates configuration without starting containers. None of these jobs can run real gVisor. CI never tests capturing a checkpoint or executing a function in a sandbox.
 
 A second workflow, `publish.yml`, publishes the `pkg` client to PyPI when a maintainer publishes a GitHub release. The release tag must match the version in `pkg/pyproject.toml`.
 

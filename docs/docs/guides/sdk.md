@@ -111,7 +111,7 @@ A `Session` is also a context manager.
 | `default_client()` | Returns the process-wide client and creates `Client()` on first use. |
 | `reset()` | Closes and drops the default client. |
 
-Only `Settings` fields that take part in `__init__` can be passed to `configure`: `timeout`, `chunk_size`, and `stream_logs`.
+Pass constructor settings such as `timeout`, `chunk_size`, `stream_logs`, and `client_reports` to `configure`. Fields declared with `init=False` are not accepted.
 
 ## `Settings`
 
@@ -122,6 +122,7 @@ Only `Settings` fields that take part in `__init__` can be passed to `configure`
 | `timeout` | `None` | none | Seconds for a whole call. `None` sets no deadline. Must be positive. |
 | `chunk_size` | `1048576` | none | Bytes per streamed message. Must be positive. |
 | `stream_logs` | `True` | none | Prints the function's captured output when the call finishes. Must be a `bool`. |
+| `client_reports` | `False` | none | Sends best-effort completion timestamps, monotonic duration, and error classifications in the background. Must be a `bool`. |
 | `auth_token` | `""` | `READIE_AUTH_TOKEN` | Bearer token. An empty value sends none. Not a constructor argument. |
 | `max_message_bytes` | 16 MiB | none | gRPC message cap. Fixed and not a constructor argument. |
 
@@ -130,6 +131,16 @@ Only `Settings` fields that take part in `__init__` can be passed to `configure`
 ## `Budget` and `ResourceKind`
 
 `Budget(kind, alloc=0, max=0)` is a byte-valued budget. `ResourceKind` defines `MEMORY = 1` and `GPU_MEMORY = 2`. A value of 0 selects the default.
+
+## Completion reports
+
+Enable reports with `configure(client_reports=True)` or `Settings(client_reports=True)`. Timing covers `Client.call` or `Client.acall` from before serialization through result decoding and output callbacks. It excludes report uploads and decorator-level work outside those methods. Monotonic elapsed time measures latency even when the wall clock changes.
+
+Reports contain wall-clock start/end, monotonic duration, outcome, and a fixed error category. They contain no exception class names, messages, tracebacks, arguments, or results. The built-in transports start reading the response without waiting for a reporting token. If no token is available or the call is cancelled before the client obtains one, the call may go unreported. Custom transports and services without support continue to work without reporting.
+
+For an opted-in blocking call, the transport allows up to 50 ms after the response stream finishes to collect a token. Blocking calls that share a client can collect tokens at the same time, up to a fixed limit. A call beyond that limit skips reporting rather than queuing. Async calls use ready metadata without a separate waiting period.
+
+A background worker and bounded queue isolate uploads from execution. A failed upload does not change a value or exception. Reports can be lost on overflow or process exit. The service can also reject a report if the wall clock moves backwards or the timestamps are too far from service time. `close()` permits up to one second of draining before dropping remaining reports; `await aclose()` performs that wait off the event-loop thread. Use the async close method in async applications. Delivery is not guaranteed.
 
 ## Results and exceptions
 
