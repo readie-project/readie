@@ -1,15 +1,16 @@
-"""The public HTTP API: single executions over SSE at ``/run``, and MCP at ``/mcp``."""
+"""The public HTTP API: executions over SSE at ``/run``, MCP at ``/mcp``, usage at ``/stats``."""
 
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from readie import Settings
 
 from readie_playground.config import PlaygroundSettings
@@ -17,8 +18,16 @@ from readie_playground.execution import Admission, ReadieExecutionRequest, Rejec
 from readie_playground.limits import RateLimiter
 from readie_playground.mcp_server import create_mcp_server, mcp_routes
 from readie_playground.runner import Event, ReadieBackend, Runner
+from readie_playground.stats import (
+    PrometheusSource,
+    StatsCache,
+    StatsUnavailableError,
+    prometheus_client,
+)
 
 __all__ = ["ReadieExecutionRequest", "create_app"]
+
+logger = logging.getLogger(__name__)
 
 
 def _frame(event: Event) -> str:
@@ -41,8 +50,16 @@ def _client_settings(settings: PlaygroundSettings) -> Settings:
     return Settings(tls=settings.router_tls)
 
 
-def create_app(settings: PlaygroundSettings, runner: Runner | None = None) -> FastAPI:
-    """Build the app. Tests pass a ``Runner`` over a fake backend."""
+def create_app(
+    settings: PlaygroundSettings,
+    runner: Runner | None = None,
+    stats: StatsCache | None = None,
+) -> FastAPI:
+    """Build the app. Tests pass a ``Runner`` over a fake backend and a ``StatsCache``.
+
+    Without a ``stats`` cache, ``/stats`` reads the Prometheus API that the settings name,
+    and answers 404 when they name none.
+    """
     if runner is None:
         backend = ReadieBackend(
             _client_settings(settings),
@@ -56,10 +73,28 @@ def create_app(settings: PlaygroundSettings, runner: Runner | None = None) -> Fa
     )
     mcp = create_mcp_server(admission, runner)
 
+    metrics_client = None
+    if stats is None and settings.stats_prometheus_url:
+        metrics_client = prometheus_client(
+            settings.stats_prometheus_url, settings.stats_prometheus_user, settings.stats_token
+        )
+        stats = StatsCache(PrometheusSource(metrics_client), settings.stats_ttl_s)
+
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        async with mcp.session_manager.run():
-            yield
+        if stats is None:
+            # A warning, so it prints even though nothing configures logging.
+            logger.warning(
+                "/stats is off: PLAYGROUND_STATS_PROMETHEUS_URL is not set, so it answers 404"
+            )
+        try:
+            async with mcp.session_manager.run():
+                yield
+        finally:
+            if stats is not None:
+                await stats.close()
+            if metrics_client is not None:
+                await metrics_client.aclose()
 
     app = FastAPI(
         title="Readie playground",
@@ -71,13 +106,24 @@ def create_app(settings: PlaygroundSettings, runner: Runner | None = None) -> Fa
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(settings.allowed_origins),
-        allow_methods=["POST"],
+        allow_methods=["GET", "POST"],
         allow_headers=["content-type"],
     )
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.get("/stats")
+    async def usage() -> JSONResponse:
+        # Runs no code and is cached, so it skips admission and its rate limit.
+        if stats is None:
+            raise HTTPException(404)
+        try:
+            snapshot = await stats.get()
+        except StatsUnavailableError as exc:
+            raise HTTPException(503, "usage statistics are unavailable") from exc
+        return JSONResponse(dict(snapshot), headers={"Cache-Control": "public, max-age=300"})
 
     @app.post("/run")
     async def run(body: ReadieExecutionRequest, request: Request) -> StreamingResponse:

@@ -23,7 +23,7 @@ offline. Everything talks gRPC over contracts in `protos/`.
 | `executor/` | Python 3.12  | Runs _inside_ every sandbox; unpickles and calls the function             |
 | `pkg/`      | Python 3.12  | `readie-client`, the `@remote` SDK (imported and distributed as `readie`) |
 | `pipeline/` | Python 3.13  | Offline: corpus, package analysis, checkpoint planning, capture           |
-| `playground/` | Python 3.12 | FastAPI service behind the docs playground and the MCP server (`/mcp`); runs visitor code under gVisor; calls Readie like any client |
+| `playground/` | Python 3.12 | FastAPI service behind the docs playground, the MCP server (`/mcp`) and the stats page (`/stats`); runs visitor code under gVisor; calls Readie like any client |
 | `protos/`   | protobuf     | Wire contracts: `execution`, `proxy`, `registry`, `resources`             |
 | `docs/`     | Docusaurus   | Docs site (readie.org); Node pinned in `.nvmrc`                           |
 
@@ -151,6 +151,7 @@ There are three kinds of documentation, each with one audience:
 | Pipeline stages, outputs or commands | `pipeline/README.md`; site `architecture/building-checkpoints`, `contributing/build-checkpoints` |
 | The MCP server (`/mcp`) or the agent plugins | `playground/README.md`, `nginx/README.md` and `SECURITY.md`; site `guides/claude-code`. The plugins live in `readie-project/plugins`. Their skills' `reference/*.md` condense the site's `guides/sdk`, `guides/errors` and `guides/troubleshooting`, so a change to those pages needs a matching change there |
 | The playground service, its settings or its deployment | `playground/README.md` and `SECURITY.md`. The site does not describe the playground's architecture or concepts |
+| The `/stats` response or the spans it reads | `playground/README.md` (Stats); `docs/src/utils/fetchStats.ts`, and the copy of `docs/src/pages/stats.tsx` that says what each value measures |
 | Trust boundaries, auth, TLS or network defaults | `SECURITY.md`; site `architecture/security-model`, `architecture/security`, `contributing/deploy-with-tls` |
 | CI jobs or the PR checklist | `CONTRIBUTING.md`; site `contributing/pull-requests` |
 | A Python version floor | This file, `CONTRIBUTING.md`, `pkg/README.pypi.md`, site `getting-started/installation`, `getting-started/faq`, `guides/troubleshooting` |
