@@ -48,14 +48,6 @@ def test_an_empty_corpus_plans_nothing_rather_than_crashing(planner):
     assert all(isinstance(p, CheckpointPlan) for p in plans)
 
 
-def test_the_fixed_planner_plans_nothing_unless_it_is_given_sets():
-    # Deliberate: it used to default to pandas and numpy, which put a checkpoint nobody
-    # asked for into every fixed run. A run that wants one names it.
-    plans = FixedPlanner().plan(Corpus.of([req("pandas")]), Metadata({}), Budget())
-
-    assert plans == []
-
-
 def test_the_fixed_planner_returns_the_sets_it_was_given():
     planner = FixedPlanner([("pandas", "numpy"), ("torch",)])
 

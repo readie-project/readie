@@ -46,7 +46,7 @@ The service requires a token, and the call did not carry a valid one. Set `READI
 
 Message: `SessionExpiredError: NOT_FOUND from <host:port>: the session has expired`
 
-The sandbox of the session was removed, usually because it was idle for too long (about five minutes by default). Open a new session and do not reuse the old `Session` object.
+The sandbox of the session was removed, usually because it was idle for too long (about two minutes by default). Open a new session and do not reuse the old `Session` object.
 
 A related message is `the session is busy`, raised as `ResourceExhaustedError`. A session handles one call at a time. A second call waits for its turn (about a minute by default) and then fails. See [Sessions and errors](/docs/getting-started/sessions-and-errors).
 

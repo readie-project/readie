@@ -38,7 +38,7 @@ The `bind` method returns a copy of the remote function that is tied to the sess
 Sessions follow these rules:
 
 - **One call at a time.** A sandbox has one Python interpreter, so the router queues calls for a session. Use separate sessions for parallel work.
-- **Closing is local.** Calling `close()` or leaving the `with` block only stops the client from using the session id. It sends nothing. The sandbox remains until the worker removes it after it has been idle (5 minutes by default).
+- **Closing is local.** Calling `close()` or leaving the `with` block only stops the client from using the session id. It sends nothing. The sandbox remains until the worker removes it after it has been idle (2 minutes by default).
 - **Sessions expire.** After the sandbox is removed, reusing the id raises `SessionExpiredError`. Start a new `Session`.
 - **Unknown ids are accepted.** If the router has never seen an id, the call starts a new sandbox under that id.
 
