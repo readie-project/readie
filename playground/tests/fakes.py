@@ -1,14 +1,16 @@
-"""Fake backend: records what it was given and never runs anything."""
+"""Fakes: a backend that never runs anything, and a metrics source that answers from a function."""
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 
 from readie import RemoteExecutionError, RemoteTimeoutError
 
 from readie_playground.runner import ExecutionOptions
+from readie_playground.stats import Series
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,3 +73,20 @@ class FakeBackend:
         except asyncio.CancelledError:
             self.cancelled += 1
             raise
+
+
+class FakeMetrics:
+    """A metrics source that answers from ``answer`` and ``calls`` and records the queries."""
+
+    def __init__(self, answer: Callable[[str], float | None], calls: list[Series]) -> None:
+        self.queries: list[str] = []
+        self._answer = answer
+        self._calls = calls
+
+    async def instant(self, query: str, at: datetime) -> float | None:
+        self.queries.append(query)
+        return self._answer(query)
+
+    async def samples(self, selector: str, window: timedelta, at: datetime) -> list[Series]:
+        self.queries.append(selector)
+        return list(self._calls)

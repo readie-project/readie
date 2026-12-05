@@ -255,6 +255,12 @@ services:
       PLAYGROUND_ALLOWED_ORIGINS: ${PLAYGROUND_ALLOWED_ORIGINS:-https://readie.org}
       # Use a token that only the playground has.
       READIE_AUTH_TOKEN: ${PLAYGROUND_AUTH_TOKEN:-}
+      # The Prometheus API that /stats reads span metrics from, for the docs stats page.
+      # Empty turns /stats off. Use a token that can read metrics only.
+      PLAYGROUND_STATS_PROMETHEUS_URL: ${PLAYGROUND_STATS_PROMETHEUS_URL:-}
+      PLAYGROUND_STATS_PROMETHEUS_USER: ${PLAYGROUND_STATS_PROMETHEUS_USER:-}
+      PLAYGROUND_STATS_TOKEN: ${PLAYGROUND_STATS_TOKEN:-}
+      PLAYGROUND_STATS_TTL_S: ${PLAYGROUND_STATS_TTL_S:-600}
 
 volumes:
   worker-shared:

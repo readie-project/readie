@@ -128,6 +128,13 @@ Grafana authentication through collector-only `GRAFANA_OTLP_ENDPOINT` and
 `GRAFANA_OTLP_AUTH`. Do not forward these credentials or the service telemetry
 environment into executor sandboxes.
 
+The playground's `/stats` route reads span metrics back from Grafana with its own
+credentials, `PLAYGROUND_STATS_*`, which are separate from the collector's. Give it a
+token with the `metrics:read` scope only. Span metrics are aggregates by service, span
+name and status, with no request or session identifiers, whereas traces carry both, and
+a session identifier is enough to submit code to that session. A token that can read
+traces must not be given to the playground, which handles visitor input.
+
 For a collector outside this trusted network, configure its TLS listener and
 use an `https://` exporter endpoint with CA and optional client certificates.
 Exporter TLS is separate from inbound service RPC security. See
@@ -191,8 +198,10 @@ visitor-derived input, so it is contained:
   dropped, no-new-privileges, a read-only root filesystem, a small `noexec` tmpfs, and
   pid and memory limits.
 - nginx is the only published container. It forwards `/playground/` to the service, and
-  on `run.readie.org` forwards the root path to its `/run` route and `/mcp` to its MCP
-  route. That hostname serves nothing else, so it cannot reach the router. The
+  on `run.readie.org` forwards the root path to its `/run` route, `/mcp` to its MCP
+  route and `/stats` to its usage statistics. That hostname serves nothing else, so it
+  cannot reach the router. `/stats` runs no code and returns aggregate counts and
+  latencies from a cache, with its own nginx rate limit. The
   service calls the Readie server that the client uses by default, over TLS, through that
   server's nginx like any other client. It sits on the normal compose network and has
   outbound network access, so a compromise could reach other hosts.

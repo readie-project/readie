@@ -23,6 +23,7 @@ make docs-serve     # build, then serve the result
 | `docs/guides/`          | Tuning calls, SDK and error reference, troubleshooting                     |
 | `docs/contributing/`    | Developer and operator material: setup, running the stack, deployment      |
 | `src/pages/index.tsx`   | The landing page                                                           |
+| `src/pages/stats.tsx`   | The stats page; reads `/stats` from the playground service (`PLAYGROUND_URL`) |
 | `tools/`                | Template for the generated protobuf reference                              |
 
 `docs/architecture/protos.md` is **generated** from `protos/*.proto`. After a proto
@@ -31,9 +32,10 @@ change run `make docs-tools` once (installs `protoc-gen-doc`), then
 
 ## Frontend checks
 
-Run `npm run typecheck` and `npm test` from `docs/`. The tests cover the
-playground HTTP streams, execution-mode options, independent request failures
-and cancellation.
+Run `npm run typecheck` and `npm test` from `docs/`; the `docs` workflow runs both.
+The tests cover the playground HTTP streams, execution-mode options, independent
+request failures and cancellation, and the stats page's URL, response checks and
+errors.
 
 ## Writing style
 
