@@ -76,7 +76,7 @@ it with its own chain. The local configuration does not use it.
 | Hostname | Serves |
 | -------- | ------ |
 | `api.readie.org` | The gRPC router, `/healthz`, and `/playground/` |
-| `run.readie.org` | Only `POST /` (the execution endpoint), `/mcp` (the MCP server) and `/healthz`. Every other path returns 404, and the router is not reachable |
+| `run.readie.org` | Only `POST /` (the execution endpoint), `/mcp` (the MCP server), `GET /stats` (usage statistics) and `/healthz`. Every other path returns 404, and the router is not reachable |
 
 `run.readie.org` forwards the root path to the `/run` route of the playground service, with the
 same rate limit, body cap and streaming settings as `/playground/`. The docs site uses it
@@ -99,6 +99,15 @@ cap and streaming proxy settings. `/playground/mcp` has its own location in both
 configurations, with the settings of `run.readie.org/mcp`, because the general
 `/playground/` location has a read timeout of two minutes.
 The retired `/eval/run` route is no longer registered by the service.
+
+## Stats route
+
+`run.readie.org` forwards `GET /stats` to the playground's `/stats` route, which returns
+the usage statistics on the docs site's stats page, and rejects other methods with `405`. The route has its own rate-limit zone, `stats`, of 30 requests a minute per client
+address with a burst of 10, separate from the playground's zone, because it runs no code and
+the service caches its result. Behind the router hostname, and in the local configuration, the
+same route is `/playground/stats`, through the general `/playground/` location. The docs site
+finds it next to its `PLAYGROUND_URL`. See [`playground/README.md`](../playground/README.md#stats).
 
 ## Health route
 

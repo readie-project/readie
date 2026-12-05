@@ -53,10 +53,13 @@ jobs:
       - name: Type-check
         run: npm run typecheck
 
+      - name: Test
+        run: npm test
+
       - name: Build
         run: npm run build
         env:
-          # Where the playground sends code.
+          # Where the playground sends code. The stats page reads /stats next to it.
           PLAYGROUND_URL: ${{ vars.PLAYGROUND_URL }}
 
       - name: Upload site as a Pages artifact

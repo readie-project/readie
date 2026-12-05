@@ -144,6 +144,7 @@ const config: Config = {
         {label: 'Quickstart', to: '/docs/getting-started/quickstart'},
         {label: 'Architecture', to: '/docs/architecture/overview'},
         {label: 'Playground', to: '/#playground'},
+        {label: 'Stats', to: '/stats'},
         {label: 'Contribute', to: '/docs/contributing/setup'},
         {label: 'Security', to: '/docs/architecture/security'},
         {label: 'Privacy', to: '/privacy'},

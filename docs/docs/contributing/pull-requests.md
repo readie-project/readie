@@ -73,6 +73,8 @@ The Compose check validates configuration without starting containers. None of t
 
 A second workflow, `publish.yml`, publishes the `pkg` client to PyPI when a maintainer publishes a GitHub release. The release tag must match the version in `pkg/pyproject.toml`.
 
+A third workflow, `docs.yml`, runs on changes to `docs/` and `protos/`. It runs `npm run typecheck`, `npm test` and `npm run build` in `docs/`, checks that the generated protobuf reference is current, and deploys the site from `main`.
+
 If a job fails, open its log and run the same command locally. Every command in the table is a `make` target or a one-line command.
 
 ## Reviews

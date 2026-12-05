@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,6 +21,11 @@ class PlaygroundSettings:
     trust_proxy: bool = False
     router_tls: bool = True
     workdir: str = "/tmp/playground"  # noqa: S108 - a tmpfs inside the container
+    # The Prometheus API that /stats reads span metrics from; empty turns /stats off.
+    stats_prometheus_url: str = ""
+    stats_prometheus_user: str = ""
+    stats_token: str = field(default="", repr=False)
+    stats_ttl_s: float = 600.0
 
     @classmethod
     def from_env(cls) -> PlaygroundSettings:
@@ -44,4 +49,8 @@ class PlaygroundSettings:
             trust_proxy=env("PLAYGROUND_TRUST_PROXY", "").lower() in {"1", "true", "yes"},
             router_tls=env("PLAYGROUND_ROUTER_TLS", "true").lower() in {"1", "true", "yes"},
             workdir=env("PLAYGROUND_WORKDIR", d.workdir),
+            stats_prometheus_url=env("PLAYGROUND_STATS_PROMETHEUS_URL", d.stats_prometheus_url),
+            stats_prometheus_user=env("PLAYGROUND_STATS_PROMETHEUS_USER", d.stats_prometheus_user),
+            stats_token=env("PLAYGROUND_STATS_TOKEN", d.stats_token),
+            stats_ttl_s=float(env("PLAYGROUND_STATS_TTL_S", d.stats_ttl_s)),
         )
