@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -39,8 +40,20 @@ func (r *Runner) waitFinalization(ctx context.Context, id string) error {
 	}
 }
 
-// finalize transfers socket ownership before Run returns. Only the completed
-// result path waits for transport completion; errors retain fail-safe cleanup.
+// finalize hands the container and the executor socket to a background
+// goroutine, so Run returns as soon as the result has been relayed.
+//
+// Release never waits for the transport or for telemetry. The container goes
+// back to the pool (or is destroyed) as soon as the attempt ends, so the next
+// call on a warm container is delayed only by the release itself. The executor
+// serves one connection at a time and has already finished with this one when
+// it wrote the trailer, so the socket can outlive the release: telemetry
+// collection keeps it open, reads the trailer after the gRPC response has
+// finished, and then closes it.
+//
+// The wait for the response is bounded by ReleaseTimeout. A client that stalls
+// while reading the final frames loses that call's executor timings, and
+// nothing else.
 func (r *Runner) finalize(ctx context.Context, req Request, handle container.Handle, session *executor.Session,
 	outcome container.Outcome, resultComplete, collectTelemetry bool, start, end time.Time, attemptFinished <-chan struct{}, log *slog.Logger) {
 	// Drop the request body; retain correlation without live RPC cancellation.
@@ -53,53 +66,77 @@ func (r *Runner) finalize(ctx context.Context, req Request, handle container.Han
 	r.releaseWG.Add(1)
 	go func() {
 		defer r.releaseWG.Done()
-		defer func() {
-			r.finalizeMu.Lock()
-			if r.finalizing[handle.ID] == done {
-				delete(r.finalizing, handle.ID)
-			}
-			close(done)
-			r.finalizeMu.Unlock()
-		}()
+		var released sync.Once
+		// markReleased lets a follow-up call on this container start. It runs
+		// once, after the release, or on the way out if the release panicked.
+		markReleased := func() {
+			released.Do(func() {
+				r.finalizeMu.Lock()
+				if r.finalizing[handle.ID] == done {
+					delete(r.finalizing, handle.ID)
+				}
+				close(done)
+				r.finalizeMu.Unlock()
+			})
+		}
+		defer markReleased()
 		defer func() {
 			if recover() != nil {
 				log.Error("background container finalization panicked")
 			}
 		}()
-		// Even a faulty telemetry implementation must close and release.
-		defer r.release(ctx, req, handle, session, outcome, log)
 		<-attemptFinished
 		// A failed install keeps the container reusable but sends no request to
 		// the executor, so there is no result or telemetry trailer to wait for.
+		// Failures hang up first, as before.
 		if !resultComplete || session == nil {
+			r.release(ctx, req, handle, session, outcome, log)
 			return
 		}
-		if req.ResponseDone != nil {
-			<-req.ResponseDone
-		}
+		// Even a faulty telemetry implementation must close the socket.
+		defer func() { _ = session.Close() }()
+		r.release(ctx, req, handle, nil, outcome, log)
+		markReleased()
 		if !collectTelemetry {
 			return
 		}
-		select {
-		case r.telemetrySlots <- struct{}{}:
-			defer func() { <-r.telemetrySlots }()
-		default:
-			log.Debug("executor telemetry dropped", "reason", "capacity")
-			return
-		}
-		data, err := session.ReadTelemetry(ctx)
-		if err != nil {
-			log.Debug("executor telemetry dropped", "reason", "read")
-			return
-		}
-		parent := trace.SpanContextFromContext(ctx)
-		timings, err := executor.ParseTelemetry(data, start, end, r.cfg.ExecutionTimeout)
-		if err != nil {
-			log.Debug("executor telemetry dropped", "reason", "invalid")
-			return
-		}
-		r.recordExecutor(parent, req, handle, timings)
+		r.collectTelemetry(ctx, req, handle, session, start, end, log)
 	}()
+}
+
+// collectTelemetry reads and records the executor's trailer. It runs after the
+// container is released, and every failure only drops the observation.
+func (r *Runner) collectTelemetry(ctx context.Context, req Request, handle container.Handle, session *executor.Session,
+	start, end time.Time, log *slog.Logger) {
+	if req.ResponseDone != nil {
+		timer := time.NewTimer(r.cfg.ReleaseTimeout)
+		defer timer.Stop()
+		select {
+		case <-req.ResponseDone:
+		case <-timer.C:
+			log.Debug("executor telemetry dropped", "reason", "response incomplete")
+			return
+		}
+	}
+	select {
+	case r.telemetrySlots <- struct{}{}:
+		defer func() { <-r.telemetrySlots }()
+	default:
+		log.Debug("executor telemetry dropped", "reason", "capacity")
+		return
+	}
+	data, err := session.ReadTelemetry(ctx)
+	if err != nil {
+		log.Debug("executor telemetry dropped", "reason", "read")
+		return
+	}
+	parent := trace.SpanContextFromContext(ctx)
+	timings, err := executor.ParseTelemetry(data, start, end, r.cfg.ExecutionTimeout)
+	if err != nil {
+		log.Debug("executor telemetry dropped", "reason", "invalid")
+		return
+	}
+	r.recordExecutor(parent, req, handle, timings)
 }
 
 func (r *Runner) release(ctx context.Context, req Request, handle container.Handle, session *executor.Session,

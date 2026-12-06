@@ -106,9 +106,10 @@ starts after the executor sends the result terminator. The executor bounds the
 socket write so a stalled reader cannot hold the session open indefinitely. Telemetry contains no exception text, results, output,
 arguments, package specifications, or caller-supplied span names.
 
-For recorded, sampled attempts, the worker waits for its local gRPC end
-notification before collecting this second message. It reconstructs executor spans under the original
-worker attempt, then closes the socket and releases the container. With tracing
+The worker releases the container before it collects this second message. For
+recorded, sampled attempts, it then waits (bounded by `ReleaseTimeout`) for its local
+gRPC end notification, reconstructs executor spans under the original worker
+attempt, and closes the socket. With tracing
 disabled or the attempt unsampled, it closes the socket without reading the
 trailer or acquiring a collector slot; the executor tolerates a failed trailer
 write. Failed or missing telemetry does not change the result. The executor has

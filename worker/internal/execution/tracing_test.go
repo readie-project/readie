@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -42,6 +43,16 @@ func (c *trailerTrackingConn) Read(p []byte) (int, error) {
 
 func (d *pipeDialer) trackTrailer(raw executor.Conn) *trailerTrackingConn {
 	return &trailerTrackingConn{Conn: raw, remaining: len(d.reply) + 2*executor.LengthBytes}
+}
+
+type closeCountingConn struct {
+	executor.Conn
+	closes atomic.Int32
+}
+
+func (c *closeCountingConn) Close() error {
+	c.closes.Add(1)
+	return c.Conn.Close()
 }
 
 func TestTracing_UnrecordedOrUnsampledAttemptsSkipTheTrailer(t *testing.T) {
@@ -178,4 +189,67 @@ func TestTracing_ReleaseFailureDoesNotFailSuccessfulExecution(t *testing.T) {
 	attrs := attribute.NewSet(release.Events()[0].Attributes...)
 	message, _ := attrs.Value("exception.message")
 	assert.Equal(t, context.DeadlineExceeded.Error(), message.AsString(), "release is detached from request cancellation")
+}
+
+// A client that stalls while reading the final frames used to keep the
+// container busy until its call ended, because release waited for the response.
+// The container is released at once, and only that call's executor timings are
+// given up once the response wait expires.
+func TestTracing_AStalledResponseDoesNotHoldTheContainer(t *testing.T) {
+	recorder := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	t.Cleanup(func() { require.NoError(t, provider.Shutdown(context.Background())) })
+	h := newHarness(t, execution.RunnerConfig{ReleaseTimeout: 300 * time.Millisecond}, func(h *harness) {
+		h.tracer = provider.Tracer("worker")
+	})
+	responseDone := make(chan struct{}) // never closed: the client is not reading
+	req := request()
+	req.ResponseDone = responseDone
+
+	result, err := h.runner.Run(context.Background(), req, &chunkSource{}, h.sink)
+	require.NoError(t, err)
+
+	require.Eventually(t, func() bool { return len(h.containers.Outcomes()) == 1 }, 150*time.Millisecond, 5*time.Millisecond,
+		"release must not wait for the response to finish")
+
+	followUp := request()
+	followUp.ContainerID = result.Handle.ID
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+	_, err = h.runner.Run(ctx, followUp, &chunkSource{}, h.sink)
+	require.NoError(t, err, "a call on the same container must not wait for the stalled response")
+
+	require.NoError(t, h.runner.WaitPendingReleases(context.Background()))
+	// Only the follow-up reports executor timings: the stalled call gave up
+	// waiting for its response, and the follow-up had no response to wait for.
+	reported := 0
+	for _, span := range recorder.Ended() {
+		if span.Name() == "executor execution" {
+			reported++
+		}
+	}
+	assert.Equal(t, 1, reported)
+}
+
+// Closing the socket moved behind telemetry collection, so it must still close
+// on every path that collects.
+func TestTracing_TheExecutorSocketClosesAfterCollection(t *testing.T) {
+	provider := sdktrace.NewTracerProvider()
+	t.Cleanup(func() { require.NoError(t, provider.Shutdown(context.Background())) })
+	var conn *closeCountingConn
+	h := newHarness(t, execution.RunnerConfig{ReleaseTimeout: 100 * time.Millisecond}, func(h *harness) {
+		h.tracer = provider.Tracer("worker")
+		h.dialer.wrapConn = func(raw executor.Conn) executor.Conn {
+			conn = &closeCountingConn{Conn: raw}
+			return conn
+		}
+	})
+	req := request()
+	req.ResponseDone = make(chan struct{}) // collection gives up when the wait expires
+
+	_, err := h.runner.Run(context.Background(), req, &chunkSource{}, h.sink)
+	require.NoError(t, err)
+	require.NoError(t, h.runner.WaitPendingReleases(context.Background()))
+	require.NotNil(t, conn)
+	assert.Positive(t, conn.closes.Load(), "the connection is closed once collection ends")
 }

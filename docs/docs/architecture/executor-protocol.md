@@ -136,18 +136,19 @@ with five seconds of clock-skew tolerance. The worker does not rewrite reported
 timestamps to force alignment.
 
 The executor limits the trailer socket write to 100 ms. For a complete result,
-the worker's background finalizer waits for the server-side gRPC end notification.
-This signal does not confirm that the peer has received the final status. The
-finalizer reads the trailer with an absolute 100 ms deadline only for recorded,
-sampled attempts. Eligibility
-is captured before the worker attempt span ends. With tracing disabled or the
-attempt unsampled, the worker closes the socket and releases the container
-without reading the trailer or acquiring a collector slot. These calls do not
-wait for the telemetry timeout. At most 64 collectors run at once; saturation
-drops telemetry. Invalid or missing metadata cannot fail a completed call or
-trigger an execution retry. The worker closes the executor connection and
-releases the container after collection. An immediate same-container call waits
-for this finalization; independent containers do not.
+the worker releases the container first and keeps the executor connection open
+for telemetry. The executor serves one connection at a time and has finished
+with this one, so a following call on the container does not wait for the
+trailer. For recorded, sampled attempts, the worker's background finalizer then
+waits for the server-side gRPC end notification, which does not confirm that the
+peer has received the final status. The wait is bounded by `ReleaseTimeout`. If
+it expires, the worker drops that call's telemetry. The finalizer reads the trailer
+with an absolute 100 ms deadline, then closes the connection. Eligibility is
+captured before the worker attempt span ends. With tracing disabled or the
+attempt unsampled, the worker closes the socket without reading the trailer or
+acquiring a collector slot. At most 64 collectors run at once; saturation drops
+telemetry. Invalid or missing metadata cannot fail a completed call or trigger
+an execution retry.
 
 For sampled traces, the worker reconstructs an INTERNAL `executor execution`
 child of the original attempt, with phase children and

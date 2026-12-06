@@ -32,7 +32,7 @@ sequenceDiagram
         R-->>C: finish execution stream
         C->>C: unpickle envelope, return value or raise
     and Worker finalization
-        W->>W: optionally collect telemetry, release container
+        W->>W: release container, optionally collect telemetry
     end
 ```
 
@@ -102,7 +102,7 @@ The executor captures the stdout and stderr of the function and returns them ins
 
 ## 8. Cleanup
 
-After its server-side gRPC end notification, the worker reads the executor's second response message, a bounded JSON timing trailer, only for recorded, sampled attempts. It reconstructs executor spans in the background. With tracing disabled or the attempt unsampled, it skips collector admission and trailer reading. This collection never delays completion of the current client RPC. The worker then closes the executor socket and releases the container. If the call had a session and succeeded, the container stays running and is marked ready for the next call. Otherwise, the worker destroys the container. In both cases, the router closes its lease on the call.
+After the result is relayed, the worker releases the container. If the call had a session and succeeded, the container stays running and is marked ready for the next call. Otherwise, the worker destroys the container. For recorded, sampled attempts, the worker then waits for its server-side gRPC end notification, reads the executor's second response message, a bounded JSON timing trailer, and reconstructs executor spans in the background. With tracing disabled or the attempt unsampled, it skips collector admission and trailer reading. This collection never delays completion of the current client RPC or reuse of the container. The worker closes the executor socket when collection ends. In both cases, the router closes its lease on the call.
 
 ## Executor telemetry
 
@@ -117,8 +117,8 @@ to the collector.
 The trailer has fixed size, phase and read-deadline limits, listed in the executor protocol page.
 Collection saturation or invalid, absent, or stalled telemetry drops observations
 without changing the result or triggering a retry. An immediate call reusing the
-same container waits for its previous finalization; other containers proceed
-independently. See [Executor protocol](/docs/architecture/executor-protocol#telemetry-trailer)
+same container waits only for the release of the previous call, not for
+telemetry collection. See [Executor protocol](/docs/architecture/executor-protocol#telemetry-trailer)
 for the schema and validation rules.
 
 ## Client completion reports

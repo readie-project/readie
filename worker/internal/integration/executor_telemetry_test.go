@@ -57,7 +57,7 @@ func executeToEOF(t *testing.T, h *harness, containerID string) string {
 	return receiveTelemetryExecution(t, startTelemetryExecution(ctx, t, h, "telemetry-test", containerID))
 }
 
-func TestTelemetry_RPCCompletesAndSameContainerFollowUpStartsWithTrailerGated(t *testing.T) {
+func TestTelemetry_SameContainerFollowUpDoesNotWaitForTheTrailer(t *testing.T) {
 	gate := make(chan struct{})
 	provider := sdktrace.NewTracerProvider()
 	t.Cleanup(func() { require.NoError(t, provider.Shutdown(context.Background())) })
@@ -69,9 +69,9 @@ func TestTelemetry_RPCCompletesAndSameContainerFollowUpStartsWithTrailerGated(t 
 
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	// Finish the first RPC and send the follow-up while the first trailer
-	// still cannot be written. The runner tests isolate the wait itself
-	// from scheduling and the actual trailer deadline.
+	// Send the follow-up while the first trailer still cannot be written. The
+	// worker has already released the container, so it must not wait for the
+	// trailer. The runner tests cover that wait directly.
 	followUp := startTelemetryExecution(ctx, t, h, "telemetry-follow-up", id)
 	close(gate)
 	require.Equal(t, id, receiveTelemetryExecution(t, followUp))

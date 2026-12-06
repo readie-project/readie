@@ -216,10 +216,11 @@ Cleanup runs through a deferred `Release` that reads an outcome variable. The
 zero value of that variable destroys the sandbox. Success is recorded on the
 final line, so every early return fails safe. The release context is detached
 so that cleanup survives the deadline that triggered it. After a complete result,
-a tracked finalizer waits for the worker's gRPC end notification, reads the trailer if sampled,
-closes the executor socket, and releases the container. The RPC does not wait for
-this work. A later call naming the same container waits for its prior finalizer;
-other containers proceed independently.
+a tracked finalizer releases the container and keeps the executor socket open for
+telemetry. If the attempt is sampled, it then waits for the worker's gRPC end
+notification (bounded by `ReleaseTimeout`), reads the trailer, and closes the
+socket. The RPC does not wait for this work. A later call naming the same
+container waits only for the release; other containers proceed independently.
 
 ## Tracing
 
@@ -293,8 +294,9 @@ from the executor are not included in spans.
 
 ### Executor timings
 
-For recorded, sampled attempts, the finalizer waits for the worker's gRPC end
-notification, reads the executor's bounded JSON trailer, and reconstructs an INTERNAL
+For recorded, sampled attempts, the finalizer releases the container, waits for the
+worker's gRPC end notification (bounded by `ReleaseTimeout`), reads the executor's
+bounded JSON trailer, and reconstructs an INTERNAL
 `executor execution` child of the ended attempt, with children for `receive`,
 `decode`, `dns`, `invoke`, `serialize`, and `send`. The worker performs package
 installation before sending the request, so the executor no longer emits the
@@ -303,17 +305,17 @@ reported timestamps and monotonic durations, follow parent sampling, and carry
 `readie.telemetry.source=executor_report`. Function failures mark reported spans
 as errors without failing transport spans or changing container reuse.
 Eligibility is captured while the attempt span is active. With tracing disabled
-or the attempt unsampled, finalization closes the socket and releases the
-container without reading telemetry or acquiring a collector slot. A stalled
-trailer therefore adds no telemetry timeout to those calls' container reuse.
+or the attempt unsampled, finalization closes the socket without reading
+telemetry or acquiring a collector slot. A stalled client or trailer never
+delays container reuse; it only loses that call's executor timings.
 
 The [telemetry trailer contract](../docs/docs/architecture/executor-protocol.md#telemetry-trailer)
 defines the size, phase, timing and concurrency limits. A saturated worker drops
 the trailer instead of waiting for a collector slot.
 Missing or invalid telemetry never triggers a retry or invalidates a result.
 Shutdown drains finalization before runtime and tracer teardown. An immediate
-same-container call can wait for finalization, including a stalled trailer's
-bounded timeout. To measure that cost on warm sessions, follow
+same-container call waits only for the previous call's release. To measure warm
+session latency, follow
 [`pkg/benchmarks/README.md`](../pkg/benchmarks/README.md). Crashes and incomplete
 results can lose executor telemetry.
 

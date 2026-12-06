@@ -1,8 +1,10 @@
 # Warm session latency measurement
 
 This directory holds measurements run by hand against a live stack, not tests.
-`warm_session_latency.py` measures how much worker trace finalization adds to
-immediate same-container follow-up calls. It drives the SDK's internal
+`warm_session_latency.py` measures how much worker tracing adds to
+immediate same-container follow-up calls. The worker releases the container
+before it collects executor telemetry, so a follow-up waits only for the
+previous call's release. It drives the SDK's internal
 `GrpcTransport` directly, so `make pkg-lint` and `make pkg-type` check it
 against the current internals.
 
@@ -72,11 +74,11 @@ slots between runs.
   completed.time` and, for same-ID immediate follow-ups, `resumed.time -
   requested.time`. Report the matching sample counts, missing or ambiguous
   matches and distributions alongside the RPC results. The first interval is
-  an all-modes post-result finalization **proxy**: it includes server-side
-  response completion, possible trailer collection, and part of release. The
-  idle log precedes the READY report, so it does not measure finalizer exit.
-  The second interval includes both any prior-finalizer wait and the runtime
-  resume. Neither measures pure trailer time.
+  an all-modes post-result release **proxy**: it includes the container release
+  but not response completion or trailer collection, which happen after release.
+  The idle log precedes the READY report, so it does not measure finalizer exit.
+  The second interval includes both any wait for the prior release and the
+  runtime resume. Neither measures trailer time.
 - In the sampled mode, also join the `container release` span to its prior
   `execution attempt` parent (request ID). Record its duration and the
   same-worker interval from the preceding execution server span's end to

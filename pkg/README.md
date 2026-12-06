@@ -148,10 +148,9 @@ class names, tracebacks, arguments, or results. Timing covers serialization,
 the remote call, result decoding, and output callbacks. It excludes the report
 upload and work outside `Client.call` or `Client.acall`.
 
-The built-in transports start reading the response without waiting for a report
-token. They can submit a report in the background if a token becomes available.
-Missing metadata or early cancellation can leave a call unreported. Custom
-transports and older services continue working without reports.
+Only the built-in transport reports, and only when the service supports reports.
+Reporting never delays a call. Early cancellation or a service without support
+can leave a call unreported. Custom transports continue working without reports.
 
 A clock that runs far ahead of or behind the service, or a wall clock that moves
 backwards during a call, can cause the service to reject a report. A full queue
