@@ -1,11 +1,11 @@
-/* The stats page. Sections, bands and widths follow the landing page (index.module.css); the
-   charts use only the brand accent for marks and the ink tokens for text, so both color modes
-   follow the theme. */
+/* The stats page. Sections, bands, widths and section headings come from the landing page
+   (index.module.css) through composes, so the two pages cannot drift apart. The charts use only
+   the brand accent for marks and the ink tokens for text, so both color modes follow the theme. */
 
 /* ------------------------------------------------------------ Sections */
 
 .section {
-  padding-block: 3rem;
+  composes: section from './index.module.css';
 }
 
 .header {
@@ -15,30 +15,18 @@
 
 .header h1 {
   font-size: clamp(2rem, 4vw, 2.6rem);
-  font-weight: 600;
   margin-bottom: 0.75rem;
 }
 
 .band {
-  background: var(--rd-band);
-  border-block: 1px solid var(--rd-line);
+  composes: band from './index.module.css';
 }
 
 .wide {
-  --gutter: clamp(1rem, 4vw, 2.5rem);
-  --cap: 66rem;
-  max-width: var(--cap);
-  padding-inline: clamp(1rem, calc(var(--gutter) - (100vw - var(--cap)) / 2), var(--gutter));
-}
-
-.section h2 {
-  font-size: clamp(1.4rem, 2.5vw, 1.75rem);
-  font-weight: 600;
-  margin: 0 0 0.5rem;
+  composes: wide from './index.module.css';
 }
 
 .lead {
-  max-width: 46rem;
   margin: 0;
   font-size: 1.05rem;
   color: var(--rd-ink-2);
@@ -46,7 +34,6 @@
 }
 
 .sectionText {
-  max-width: 46rem;
   margin: 0 0 1.75rem;
   color: var(--rd-ink-2);
 }
@@ -71,17 +58,23 @@
   gap: 1rem;
 }
 
+/* Each tile spans three rows of the shared grid (label, value, note), so a label that wraps
+   moves the values of the whole row down together and they stay level. */
 .tile {
   display: grid;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
   align-content: start;
-  gap: 0.25rem;
+  row-gap: 0.25rem;
   padding: 1.25rem 1.5rem;
   background: var(--rd-bg);
   box-shadow: inset 0 0 0 1px var(--rd-ring);
   border-radius: 16px;
 }
 
+/* A short label sits on the value, next to a neighbor's label that wraps. */
 .tileLabel {
+  align-self: end;
   font-size: 0.9rem;
   color: var(--rd-ink-2);
 }
@@ -243,7 +236,13 @@
   gap: 1rem;
 }
 
+/* Like the tiles, each panel spans three rows of the shared grid (title, text, bars), so a longer
+   description moves both panels' bars down together and they stay level. */
 .panel {
+  display: grid;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+  row-gap: 0;
   padding: 1.5rem;
   background: var(--rd-bg);
   box-shadow: inset 0 0 0 1px var(--rd-ring);
@@ -257,7 +256,6 @@
 }
 
 .panelText {
-  min-height: 3.4em;
   margin: 0 0 1.25rem;
   font-size: 0.9rem;
   color: var(--rd-ink-2);
@@ -385,10 +383,6 @@
 
   .panels {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .panelText {
-    min-height: 0;
   }
 }
 

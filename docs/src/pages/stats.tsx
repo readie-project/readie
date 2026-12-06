@@ -11,6 +11,8 @@ import styles from './stats.module.css';
 // The service caches the statistics for a few minutes, so polling faster shows nothing new.
 const REFRESH_MS = 5 * 60_000;
 
+const GLOSSARY = '/docs/concepts/glossary#';
+
 type State =
   | {kind: 'loading'}
   | {kind: 'unavailable'; reason: string}
@@ -21,7 +23,7 @@ function useStats(url: string | null): State {
 
   useEffect(() => {
     if (!url) {
-      setState({kind: 'unavailable', reason: 'The statistics service is not configured for this build.'});
+      setState({kind: 'unavailable', reason: 'The statistics service is offline or not configured for this build.'});
       return undefined;
     }
     let controller: AbortController | undefined;
@@ -237,7 +239,7 @@ const PERCENTILES = [
 
 function LatencyPanel({title, text, values, scale}: {
   title: string;
-  text: string;
+  text: ReactNode;
   values: Percentiles | null;
   scale: number;
 }): ReactNode {
@@ -274,13 +276,24 @@ function Latency({stats}: {stats: Stats}): ReactNode {
     <div className={styles.panels}>
       <LatencyPanel
         title="End-to-end time"
-        text="From the moment the router receives a request until it sends the last response."
+        text={
+          <>
+            End-to-end time runs from the moment the <Link to={GLOSSARY + 'router'}>router</Link> receives a request
+            until it sends the last response.
+          </>
+        }
         values={e2e}
         scale={scale}
       />
       <LatencyPanel
         title="Sandbox-ready time"
-        text="How long a worker takes to provide a ready sandbox: reusing a warm one, restoring a checkpoint, or starting a new one."
+        text={
+          <>
+            Sandbox-ready time is how long a <Link to={GLOSSARY + 'worker'}>worker</Link> takes to provide a ready{' '}
+            <Link to={GLOSSARY + 'sandbox'}>sandbox</Link>, whether it reuses a warm one, restores a{' '}
+            <Link to={GLOSSARY + 'checkpoint'}>checkpoint</Link> or starts a new one.
+          </>
+        }
         values={ready}
         scale={scale}
       />
@@ -313,7 +326,7 @@ function Dashboard({stats}: {stats: Stats}): ReactNode {
         <div className={clsx('container', styles.wide)}>
           <Heading as="h2">Latency</Heading>
           <p className={styles.sectionText}>
-            Percentiles over the last {stats.window_hours} hours. Both charts share one scale.
+            The percentiles cover the last {stats.window_hours} hours. Both charts use the same scale.
           </p>
           <Latency stats={stats} />
         </div>
@@ -328,17 +341,19 @@ export default function StatsPage(): ReactNode {
 
   return (
     <Layout
-      title="Stats"
+      title="Usage statistics and performance"
       description="Live usage of the hosted Readie service: requests served, success rate and latency.">
       <main>
         <header className={clsx(styles.section, styles.header)}>
           <div className={clsx('container', styles.wide)}>
-            <Heading as="h1">Readie stats</Heading>
+            <Heading as="h1">Usage statistics and performance</Heading>
             <p className={styles.lead}>
-              Live usage of the hosted Readie service. Every value comes from the traces that the router and the
-              workers record, and the page refreshes while it is open.{' '}
-              <Link to="/docs/architecture/request-lifecycle">Request lifecycle</Link> describes the path that a
-              request takes through them.
+              Live usage and performance of <strong>Readie</strong>: how many requests it served, how many succeeded
+              and how long they took. Every value comes from the traces, timed records of each step, that the{' '}
+              <Link to={GLOSSARY + 'router'}>router</Link> and the <Link to={GLOSSARY + 'worker'}>workers</Link>{' '}
+              record for each request. The page refreshes while it is open.{' '}
+              <Link to="/docs/architecture/request-lifecycle">Request lifecycle</Link> describes the path that a request
+              takes through them.
             </p>
           </div>
         </header>
