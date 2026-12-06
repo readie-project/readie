@@ -342,12 +342,12 @@ export default function StatsPage(): ReactNode {
 
   return (
     <Layout
-      title="Usage statistics and performance"
+      title="Usage and performance statistics"
       description="Live usage of the hosted Readie service: requests served, success rate and latency.">
       <main>
         <header className={clsx(styles.section, styles.header)}>
           <div className={clsx('container', styles.wide)}>
-            <Heading as="h1">Usage statistics and performance</Heading>
+            <Heading as="h1">Usage and performance statistics</Heading>
             <p className={styles.lead}>
               Live usage and performance of <strong>Readie</strong>: how many requests it served, how many succeeded
               and how long they took. Every value comes from the traces, timed records of each step, that the{' '}

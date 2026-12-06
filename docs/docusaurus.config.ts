@@ -129,7 +129,15 @@ const config: Config = {
         {type: 'docSidebar', sidebarId: 'contributing', position: 'right', label: 'Contribute'},
         // A section of the landing page, not a page: never shown as the current page.
         {to: '/#playground', label: 'Playground', position: 'right', activeBaseRegex: '^$'},
-        {to: '/stats', label: 'Stats', position: 'right'},
+        // An icon, like GitHub beside it, with its label only on the stats page and in the
+        // mobile menu.
+        {
+          to: '/stats',
+          label: 'Statistics',
+          position: 'right',
+          className: 'navbar-stats',
+          'aria-label': 'Usage statistics',
+        },
         {
           href: repoUrl,
           label: 'GitHub',
@@ -146,7 +154,7 @@ const config: Config = {
       // how far to trust the service.
       links: [
         {
-          title: 'Docs',
+          title: 'Documentation',
           items: [
             {label: 'Quickstart', to: '/docs/getting-started/quickstart'},
             {label: 'Guides', to: '/docs/guides/http-execution'},
@@ -157,8 +165,8 @@ const config: Config = {
         {
           title: 'Service',
           items: [
+            {label: 'Statistics', to: '/stats'},
             {label: 'Playground', to: '/#playground'},
-            {label: 'Stats', to: '/stats'},
             {label: 'PyPI', href: 'https://pypi.org/project/readie'},
           ],
         },
