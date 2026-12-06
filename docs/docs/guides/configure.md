@@ -25,7 +25,7 @@ If neither value is set, the call gets a default of 1 GiB. When a sandbox approa
 
 ## Keep state with a session
 
-By default, every call gets a fresh sandbox. To keep something loaded between calls, such as a model, use a [session](/docs/concepts/sessions). The sandbox of a session is kept after each call so that the next call starts quickly. The worker removes it after it has been idle for a while (about five minutes by default). A session whose sandbox is gone fails with a session-expired error. See [Sessions and errors](/docs/getting-started/sessions-and-errors).
+By default, every call gets a fresh sandbox. To keep something loaded between calls, such as a model, use a [session](/docs/concepts/sessions). The sandbox of a session is kept after each call so that the next call starts quickly. The worker removes it after it has been idle for a while (about two minutes by default). A session whose sandbox is gone fails with a session-expired error. See [Sessions and errors](/docs/getting-started/sessions-and-errors).
 
 ## Enable diagnostic completion reports
 

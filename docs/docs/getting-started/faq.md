@@ -32,7 +32,7 @@ List the package in `@remote(packages=["numpy==1.26.0", "requests"])`. Readie in
 
 ### Does state persist between calls?
 
-No, not by default. Each call is independent and gets a fresh container. To keep state, such as a loaded model, open a session and make the calls under it. Calls in one session go to the same warm container and run one at a time. A warm container that stays idle is destroyed after the idle TTL, which is 5 minutes by default. See [Sessions](/docs/concepts/sessions) and [Sessions and errors](/docs/getting-started/sessions-and-errors).
+No, not by default. Each call is independent and gets a fresh container. To keep state, such as a loaded model, open a session and make the calls under it. Calls in one session go to the same warm container and run one at a time. A warm container that stays idle is destroyed after the idle TTL, which is 2 minutes by default. See [Sessions](/docs/concepts/sessions) and [Sessions and errors](/docs/getting-started/sessions-and-errors).
 
 ### Is a GPU required?
 

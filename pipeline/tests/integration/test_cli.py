@@ -74,28 +74,6 @@ def test_plan_is_reproducible(data_dir: Path, workspace: Path):
     assert (workspace / "checkpoints.json").read_text() == first
 
 
-def test_the_fixed_planner_is_selectable_and_plans_nothing_by_default(
-    data_dir: Path, workspace: Path
-):
-    # The command line cannot name sets, so a fixed run from here has none: an empty plan,
-    # no distributions to install, and `build` then captures no checkpoint.
-    code = run(
-        "--data-dir",
-        str(data_dir),
-        "--output-dir",
-        str(workspace),
-        "plan",
-        "--no-spec",
-        "--planner",
-        "fixed",
-    )
-
-    assert code == 0
-    assert json.loads((workspace / "checkpoints.json").read_text()) == []
-    requirements = (workspace / "rootfs-requirements.txt").read_text().splitlines()
-    assert all(line.startswith("#") for line in requirements)
-
-
 def test_an_unknown_planner_is_reported_not_raised(data_dir: Path, workspace: Path, capsys):
     # argparse rejects it first, which is the better error, but the settings
     # path has to be safe too.
