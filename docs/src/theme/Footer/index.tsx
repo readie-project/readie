@@ -1,57 +1,63 @@
 import React, {type ReactNode} from 'react';
 import clsx from 'clsx';
+import Link from '@docusaurus/Link';
 import {useThemeConfig} from '@docusaurus/theme-common';
 import FooterLinkItem from '@theme/Footer/LinkItem';
-import useServiceStatus, {type ServiceStatus} from '../../hooks/useServiceStatus';
+import Wordmark from '../../components/Wordmark';
+import ServiceStatus from '../../components/ServiceStatus';
 
 import styles from './styles.module.css';
 
-// A slim, single-row footer: inline links on one side, the copyright line on the
-// other. It accepts either a flat list of links or the classic multi-column
-// shape (the columns are flattened), so the footer config stays standard.
+// Columns of links under headings, with the wordmark, the service status and the copyright
+// line beside them. It reads the standard multi-column footer config; a link given outside a
+// column joins a final untitled column, so the config stays standard either way.
 type FooterItem = Parameters<typeof FooterLinkItem>[0]['item'];
+type Column = {title: string | null; items: FooterItem[]};
 
-function flatten(links: unknown[]): FooterItem[] {
-  return links.flatMap((entry) => {
-    const column = entry as {items?: FooterItem[]};
-    return column.items ?? [entry as FooterItem];
-  });
+function columns(links: unknown[]): Column[] {
+  const grouped: Column[] = [];
+  const loose: FooterItem[] = [];
+  for (const entry of links) {
+    const column = entry as {title?: string; items?: FooterItem[]};
+    if (column.items) grouped.push({title: column.title ?? null, items: column.items});
+    else loose.push(entry as FooterItem);
+  }
+  return loose.length > 0 ? [...grouped, {title: null, items: loose}] : grouped;
 }
-
-const statusLabel: Record<ServiceStatus, string> = {
-  checking: 'Checking system',
-  up: 'All systems operational',
-  down: 'System offline',
-  unknown: '',
-};
 
 function Footer(): ReactNode {
   const {footer} = useThemeConfig();
-  const status = useServiceStatus();
   if (!footer) {
     return null;
   }
-  const items = flatten(footer.links ?? []);
+  const groups = columns(footer.links ?? []);
 
   return (
     <footer className={clsx('footer', styles.footer)}>
-      <div className={clsx('container', styles.row)}>
-        {items.length > 0 && (
-          <nav className={styles.links} aria-label="Footer">
-            {items.map((item, i) => (
-              <FooterLinkItem key={i} item={item} />
+      <div className={clsx('container', styles.inner)}>
+        <div className={styles.brand}>
+          <Link to="/" className={styles.home} aria-label="Readie home">
+            <Wordmark decorative className={styles.wordmark} />
+          </Link>
+          <ServiceStatus />
+          {footer.copyright && <p className={styles.copyright}>{footer.copyright}</p>}
+        </div>
+        {groups.length > 0 && (
+          <nav className={styles.columns} aria-label="Footer">
+            {groups.map((group, i) => (
+              <div key={group.title ?? i} className={styles.column}>
+                {group.title && <p className={styles.title}>{group.title}</p>}
+                <ul className={styles.list}>
+                  {group.items.map((item, j) => (
+                    <li key={j}>
+                      <FooterLinkItem item={item} />
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ))}
           </nav>
         )}
-        <div className={styles.end}>
-          {status !== 'unknown' && (
-            <span className={styles.status} role="status">
-              <span className={clsx(styles.dot, styles[status])} aria-hidden="true" />
-              {statusLabel[status]}
-            </span>
-          )}
-          {footer.copyright && <p className={styles.copyright}>{footer.copyright}</p>}
-        </div>
       </div>
     </footer>
   );

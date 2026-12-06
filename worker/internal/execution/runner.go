@@ -8,6 +8,10 @@ import (
 	"sync"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/readie-project/readie/worker/internal/container"
@@ -30,6 +34,8 @@ type RunnerConfig struct {
 	StatusTimeout time.Duration
 
 	SessionOptions executor.SessionOptions
+	// TelemetryCollectors bounds concurrent post-response trailer work.
+	TelemetryCollectors int
 
 	// StreamLogs and StreamStats enable the best-effort side channels.
 	StreamLogs  bool
@@ -78,6 +84,9 @@ func (c RunnerConfig) withDefaults() RunnerConfig {
 	if c.MemoryHeadroom <= 0 || c.MemoryHeadroom > 1 {
 		c.MemoryHeadroom = 0.9
 	}
+	if c.TelemetryCollectors <= 0 {
+		c.TelemetryCollectors = 64
+	}
 	return c
 }
 
@@ -88,12 +97,16 @@ type Runner struct {
 	reporter   registry.Reporter
 	cfg        RunnerConfig
 	log        *slog.Logger
+	trace      trace.Tracer
 
-	// releaseWG tracks container releases still running in the background
+	// releaseWG tracks telemetry collection and container releases in the background
 	// after their owning RPC has already returned. Shutdown waits on it
 	// (bounded) before sweeping orphans, so a straggling Destroy isn't raced
 	// by that sweep as a matter of course.
-	releaseWG sync.WaitGroup
+	releaseWG      sync.WaitGroup
+	finalizeMu     sync.Mutex
+	finalizing     map[string]chan struct{}
+	telemetrySlots chan struct{}
 }
 
 // NewRunner builds a Runner.
@@ -103,16 +116,24 @@ func NewRunner(
 	reporter registry.Reporter,
 	cfg RunnerConfig,
 	log *slog.Logger,
+	tracer trace.Tracer,
 ) *Runner {
 	if log == nil {
 		log = slog.Default()
 	}
+	if tracer == nil {
+		tracer = noop.NewTracerProvider().Tracer("worker")
+	}
+	cfg = cfg.withDefaults()
 	return &Runner{
-		containers: containers,
-		dialer:     dialer,
-		reporter:   reporter,
-		cfg:        cfg.withDefaults(),
-		log:        log,
+		finalizing:     make(map[string]chan struct{}),
+		telemetrySlots: make(chan struct{}, cfg.TelemetryCollectors),
+		containers:     containers,
+		dialer:         dialer,
+		reporter:       reporter,
+		cfg:            cfg,
+		log:            log,
+		trace:          tracer,
 	}
 }
 
@@ -133,6 +154,9 @@ func NewRunner(
 // accumulated in-container state anyway. Growing memory only ever helps a
 // fresh container, which this always has room to create.
 func (r *Runner) Run(ctx context.Context, req Request, src PayloadSource, sink Sink) (Result, error) {
+	if err := r.waitFinalization(ctx, req.ContainerID); err != nil {
+		return Result{}, err
+	}
 	rec := &recordingSource{inner: src}
 
 	result, err := r.runOnce(ctx, req, rec, sink)
@@ -149,19 +173,23 @@ func (r *Runner) Run(ctx context.Context, req Request, src PayloadSource, sink S
 		"from", req.Alloc.Memory().Alloc, "to", grown.Alloc.Memory().Alloc,
 		logging.KeyError, err)
 
+	trace.SpanFromContext(ctx).AddEvent("execution retrying after possible OOM", trace.WithAttributes(
+		attribute.Int64("from", req.Alloc.Memory().Alloc),
+		attribute.Int64("to", grown.Alloc.Memory().Alloc),
+	))
 	rec.rewind()
 	return r.runOnce(ctx, grown, rec, sink)
 }
 
 // WaitPendingReleases blocks until every container release started by a past
-// runOnce has finished, or ctx is done, whichever comes first.
+// runOnce, including its telemetry collection, has finished, or ctx is done.
 //
 // It exists for shutdown: the RPC response no longer waits on teardown, so
 // the gRPC server draining is no longer proof that a request's container is
 // gone. This gives the caller a bounded window to let straggling releases
-// land before CleanupOrphans double-checks the runtime. No single release
-// can run longer than ReleaseTimeout by construction, so callers should bound
-// ctx by roughly that same duration.
+// land before CleanupOrphans double-checks the runtime. Each release
+// has its own ReleaseTimeout; callers should allow FinalizationTimeout to
+// include the trailer budget as well.
 func (r *Runner) WaitPendingReleases(ctx context.Context) error {
 	done := make(chan struct{})
 	go func() {
@@ -221,8 +249,8 @@ func (r *Runner) grownRequest(req Request) (Request, bool) {
 
 // runOnce executes a request and relays its output to sink.
 //
-// Concurrency shape: several producers (the response reader, the log tailer,
-// the stats sampler) feed a single events channel, and only this goroutine
+// Concurrency shape: the response reader feeds a single events channel, and
+// only this goroutine
 // drains it into sink. That single-owner rule is what makes the sink safe
 // without locking; the previous implementation sent to the gRPC stream from
 // two goroutines at once, which is a data race by construction.
@@ -231,7 +259,23 @@ func (r *Runner) grownRequest(req Request) (Request, bool) {
 // outcome variable whose zero value destroys it. Success has to be recorded
 // explicitly on the final line, so every early return - including a timeout -
 // fails safe.
-func (r *Runner) runOnce(ctx context.Context, req Request, src PayloadSource, sink Sink) (Result, error) {
+func (r *Runner) runOnce(ctx context.Context, req Request, src PayloadSource, sink Sink) (result Result, runErr error) {
+	attemptStart := time.Now()
+	attemptFinished := make(chan struct{})
+	ctx, span := r.trace.Start(ctx, "execution attempt", trace.WithAttributes(
+		attribute.String(logging.KeyWorkerID, r.cfg.WorkerID),
+		attribute.String(logging.KeyRequestID, req.Ref.RequestID),
+		attribute.String(logging.KeySessionID, req.Ref.SessionID),
+		attribute.Int64("mem_alloc", req.Alloc.Memory().Alloc),
+	))
+	// Finalization runs after this span ends, when IsRecording is always false.
+	collectTelemetry := span.IsRecording() && span.SpanContext().IsSampled()
+	defer func() {
+		span.SetAttributes(attribute.Int("bytes_sent", result.BytesSent))
+		endSpan(span, runErr)
+		close(attemptFinished)
+	}()
+
 	log := r.log.With(
 		logging.KeyRequestID, req.Ref.RequestID,
 		logging.KeySessionID, req.Ref.SessionID,
@@ -240,39 +284,31 @@ func (r *Runner) runOnce(ctx context.Context, req Request, src PayloadSource, si
 	execCtx, cancel := context.WithTimeout(ctx, r.cfg.ExecutionTimeout)
 	defer cancel()
 
-	handle, err := r.containers.Acquire(execCtx, req.toAcquire())
+	acquireCtx, acquireSpan := r.trace.Start(execCtx, "container acquire", trace.WithAttributes(
+		attribute.String("requested_container_id", req.ContainerID),
+		attribute.String("requested_checkpoint_id", req.CheckpointID),
+	))
+	handle, err := r.containers.Acquire(acquireCtx, req.toAcquire())
+	endSpan(acquireSpan, err)
 	if err != nil {
 		return Result{}, fmt.Errorf("acquire container: %w", err)
 	}
+	span.SetAttributes(
+		attribute.String(logging.KeyContainerID, handle.ID),
+		attribute.String(logging.KeyCheckpoint, handle.CheckpointID),
+	)
+	span.AddEvent("container acquired", trace.WithAttributes(
+		attribute.String(logging.KeyContainerID, handle.ID),
+		attribute.String(logging.KeyCheckpoint, handle.CheckpointID),
+		attribute.Bool("warm", req.ContainerID != ""),
+		attribute.Int64("mem_alloc", handle.Alloc.Memory().Alloc),
+	))
 	log = log.With(logging.KeyContainerID, handle.ID)
 
-	outcome := container.OutcomeFailure // zero value, restated for emphasis
+	outcome := container.OutcomeFailure
+	var session *executor.Session
 	defer func() {
-		// Release runs in the background: the caller has already read outcome
-		// by return time (nothing writes it afterward), and teardown is no
-		// longer something the RPC response waits on. Cleanup must survive
-		// the very deadline that caused it, so it runs on a context detached
-		// from execCtx and from ctx's cancellation.
-		releaseOutcome := outcome
-
-		r.releaseWG.Add(1)
-		go func() {
-			defer r.releaseWG.Done()
-			defer func() {
-				if rec := recover(); rec != nil {
-					log.Error("panic during background container release",
-						"outcome", releaseOutcome.String(), "panic", rec)
-				}
-			}()
-
-			releaseCtx, releaseCancel := context.WithTimeout(
-				context.WithoutCancel(ctx), r.cfg.ReleaseTimeout)
-			defer releaseCancel()
-
-			if releaseErr := r.containers.Release(releaseCtx, req.Ref, handle, releaseOutcome); releaseErr != nil {
-				log.Error("could not release container", "outcome", releaseOutcome.String(), logging.KeyError, releaseErr)
-			}
-		}()
+		r.finalize(ctx, req, handle, session, outcome, runErr == nil, collectTelemetry, attemptStart, time.Now(), attemptFinished, log)
 	}()
 
 	// The router reads the scheduling decision off the first response, so the
@@ -281,16 +317,14 @@ func (r *Runner) runOnce(ctx context.Context, req Request, src PayloadSource, si
 		return Result{}, fmt.Errorf("provision sink: %w", provisionErr)
 	}
 
-	conn, err := r.dialer.Dial(execCtx, handle.ID)
+	dialCtx, dialSpan := r.trace.Start(execCtx, "executor dial")
+	conn, err := r.dialer.Dial(dialCtx, handle.ID)
+	endSpan(dialSpan, err)
 	if err != nil {
 		return Result{}, fmt.Errorf("dial executor: %w", err)
 	}
-	session := executor.NewSession(conn, r.cfg.SessionOptions, log)
-	defer func() {
-		if err := session.Close(); err != nil {
-			log.Debug("closing executor session", logging.KeyError, err)
-		}
-	}()
+	span.AddEvent("executor connected")
+	session = executor.NewSession(conn, r.cfg.SessionOptions, log)
 
 	// Packages go in after the executor's socket accepts a connection, which is the proof that the
 	// sandbox is running (starting one is asynchronous, so an exec straight after Acquire ran against
@@ -300,7 +334,7 @@ func (r *Runner) runOnce(ctx context.Context, req Request, src PayloadSource, si
 	//
 	// A failed install leaves the container healthy, so it is released for reuse rather than
 	// destroyed: it would otherwise cost a session its warm state over a typo in a requirement. The
-	// deferred session Close above hangs up on the executor, which stays available for the next call.
+	// finalizer hangs up on the executor, which stays available for the next call.
 	if installErr := r.installPackages(execCtx, handle, req.Packages, sink); installErr != nil {
 		if errors.Is(installErr, ErrPackageInstall) {
 			outcome = container.OutcomeSuccess
@@ -310,12 +344,9 @@ func (r *Runner) runOnce(ctx context.Context, req Request, src PayloadSource, si
 
 	events := make(chan event, r.cfg.EventBuffer)
 
-	// The pumps are split into two groups by lifetime. The primary group does
-	// the work the execution is for; the side group carries logs and stats,
-	// which follow open-ended streams that only end when the container does.
-	// Waiting on both together would deadlock: a log tail blocks until the
-	// execution is cancelled, and the execution is not cancelled until it has
-	// finished waiting.
+	// The primary group ends at the result terminator. The stats side group
+	// follows an open-ended stream, so cancel it rather than waiting for it
+	// to end naturally. Telemetry belongs to the post-RPC finalizer.
 	primary, primaryCtx := errgroup.WithContext(execCtx)
 	primary.Go(func() error { return r.pumpRequest(primaryCtx, req, src, session) })
 	primary.Go(func() error { return r.pumpResponse(primaryCtx, session, events) })
@@ -345,6 +376,7 @@ func (r *Runner) runOnce(ctx context.Context, req Request, src PayloadSource, si
 	var (
 		sendErr   error
 		bytesSent int
+		responded bool
 	)
 	for ev := range events {
 		if sendErr != nil {
@@ -357,6 +389,9 @@ func (r *Runner) runOnce(ctx context.Context, req Request, src PayloadSource, si
 			// Tear the producers down rather than continuing to pull output
 			// nobody can receive.
 			cancel()
+		} else if !responded {
+			span.AddEvent("response started")
+			responded = true
 		}
 	}
 	<-waited // establishes the happens-before edge for reading waitErr
@@ -367,6 +402,15 @@ func (r *Runner) runOnce(ctx context.Context, req Request, src PayloadSource, si
 
 	outcome = container.OutcomeSuccess
 	return Result{Handle: handle, BytesSent: bytesSent}, nil
+}
+
+// endSpan records the operation's own error before ending its span.
+func endSpan(span trace.Span, err error) {
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+	}
+	span.End()
 }
 
 // classify turns the various failure signals into one error, preferring the

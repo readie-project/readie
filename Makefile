@@ -74,7 +74,7 @@ ifeq ($(FLAVOR),gpu)
 # Kaggle GPU v170, which uses Python 3.12.
 ROOTFS_BASE_IMAGE := gcr.io/kaggle-gpu-images/python@sha256:37c64f7dd9c54116ecd1bcc88817c5469b88387388fade02bfa8bf3fc647d461
 CAPTURE_GPU_FLAGS := --gpus all
-ROOTFS_EXTRA_INDEX_URL     ?= 
+ROOTFS_EXTRA_INDEX_URL     ?=
 else
 # Kaggle v170, which uses Python 3.12, matching the client/executor:
 ROOTFS_BASE_IMAGE := gcr.io/kaggle-images/python@sha256:dafd4ce5668bbf1ad422e4c109e0f18c9623c3a7c7f48b0235f13142755c40b9
@@ -130,7 +130,7 @@ READIE_ALPHA := 0.006
 .PHONY: all install protos protos-python protos-go protos-lint protos-fmt protos-breaking clean-protos \
         rootfs-requirements worker-base pipeline-image analyzer-image analyze capture worker-image generation clean-artifacts \
         router-% pkg-% executor-% pipeline-% playground-% worker-% lint type test help \
-		run-prod run-local shutdown \
+		run-prod run-local run-prod-instrumented run-local-instrumented shutdown \
         docs-install docs-tools docs-protos docs-build docs-start docs-serve
 
 all: protos lint type test ## Generate, check and test everything
@@ -169,13 +169,14 @@ protos-fmt: ## Format the protos in place
 protos-breaking: ## Check the protos for breaking changes against main
 	buf breaking --against '.git#branch=main'
 
-protos-python: ## Regenerate the router and client Python stubs
-	@$(MAKE) --no-print-directory _stage_and_generate \
+protos-python: ## Regenerate the router and client Python stubs using their lockfiles
+	@$(MAKE) --no-print-directory _stage_and_generate GEN_DIR=router \
 		PKG="$(ROUTER_PKG)" OUT="$(ROUTER_OUT)" PROTOS="$(ROUTER_PROTOS)"
-	@$(MAKE) --no-print-directory _stage_and_generate \
+	@$(MAKE) --no-print-directory _stage_and_generate GEN_DIR=pkg \
 		PKG="$(CLIENT_PKG)" OUT="$(CLIENT_OUT)" PROTOS="$(CLIENT_PROTOS)"
 
-# PKG is a dotted package path; OUT is the src root it lives under.
+# PKG is a dotted package path; OUT is the src root it lives under. Each
+# component's generator must match the grpcio runtime in its own lockfile.
 _stage_and_generate:
 	@set -e; \
 	pkg_path=$$(printf '%s' "$(PKG)" | tr '.' '/'); \
@@ -188,7 +189,7 @@ _stage_and_generate:
 	rm -f "$$stage"/*.bak; \
 	mkdir -p "$(OUT)/$$pkg_path"; \
 	echo "  generating $(PKG) -> $(OUT)/$$pkg_path"; \
-	cd router && uv run python -m grpc_tools.protoc \
+	cd "$(GEN_DIR)" && uv run --locked python -m grpc_tools.protoc \
 		-I "../$(STAGE)" \
 		--python_out="../$(OUT)" \
 		--pyi_out="../$(OUT)" \
@@ -443,6 +444,22 @@ run-local: ## Run the router and a worker in local mode
 	docker compose \
 	-f docker-compose.yml \
 	-f docker-compose.local.yml \
+	up -d --build
+
+# The observability override goes last. It adds the trace collector and needs
+# GRAFANA_OTLP_ENDPOINT and GRAFANA_OTLP_AUTH in the root .env.
+run-prod-instrumented: ## Run in production mode with trace export to Grafana
+	docker compose \
+	-f docker-compose.yml \
+	-f docker-compose.prod.yml \
+	-f docker-compose.observability.yml \
+	up -d --build
+
+run-local-instrumented: ## Run in local mode with trace export to Grafana
+	docker compose \
+	-f docker-compose.yml \
+	-f docker-compose.local.yml \
+	-f docker-compose.observability.yml \
 	up -d --build
 
 shutdown: ## Stop the router and worker containers

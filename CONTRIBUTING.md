@@ -25,7 +25,8 @@ the one thing they share.
 | [`pipeline/`](pipeline/) | Python 3.13 | Offline: corpus, package analysis, checkpoint planning, capture           |
 | [`playground/`](playground/) | Python 3.12 | FastAPI service behind the docs playground; runs visitor code under gVisor; calls Readie like any client |
 
-`protos/` is the single source of truth for every wire contract.
+`protos/` is the single source of truth for protobuf contracts. The executor's
+framed cloudpickle and JSON socket contract is documented in `executor/README.md`.
 `pipeline/Dockerfile` is the single source of truth for everything a checkpoint is
 bound to. It has two targets: `pipeline`, the tool that captures checkpoints, and
 `worker-base`, the base image that carries the pinned runsc, the root filesystem,
@@ -44,7 +45,7 @@ respectively), so they must work on whatever is already there. `router` and
 
 ## Getting set up
 
-Install [uv](https://docs.astral.sh/uv/), Go 1.25 or later, Docker, and
+Install [uv](https://docs.astral.sh/uv/), Go 1.26 or later, Docker, and
 [buf](https://buf.build/docs/installation). The root `make lint` runs `buf lint`,
 so buf is required for the full gate and not only when you change protos. The Go
 linter comes from `make -C worker tools`.
@@ -57,6 +58,16 @@ make help             # every target
 
 To run one component, use either `make -C router test` or the passthrough
 `make router-test`.
+
+The base, local, and production Compose configurations run without trace export
+or Grafana credentials by default. The observability override,
+`docker-compose.observability.yml`, supplies the optional router and worker
+process setting `OTEL_EXPORTER_OTLP_ENDPOINT` for the private collector. It
+requires `GRAFANA_OTLP_ENDPOINT` (the collector's upstream URL) and
+`GRAFANA_OTLP_AUTH` (the collector's Authorization header) only when selected.
+Compose reads the root `.env` for substitution and passes only explicitly mapped
+variables. See
+[View traces in Grafana](https://readie.org/docs/contributing/view-traces).
 
 Install the hooks so that the inexpensive checks run before you push and not in
 CI:
@@ -104,10 +115,12 @@ See [Change protos](https://readie.org/docs/contributing/changing-protos).
 
 ## Changing the executor protocol
 
-`executor/`, `worker/internal/executor`, and `pkg` implement the same wire format
-in two languages. A change must land in both languages together. A cross-language
-golden fixture (`executor/tests/data/frames.golden.json`, read by the Go tests)
-prevents silent drift.
+`executor/` and `worker/internal/executor` implement the socket framing in two
+languages. Protocol 3 returns a cloudpickled result followed by a bounded JSON
+telemetry message. The worker forwards only the result to `pkg`; the SDK does
+not implement socket framing. A change must land in both languages together. A
+cross-language golden fixture (`executor/tests/data/frames.golden.json`, read by
+the Go tests) prevents silent drift.
 
 If the framing changes, bump `executor_protocol` in the generation manifest. The
 worker refuses a generation whose protocol it does not implement, and it names
@@ -153,6 +166,11 @@ when an implementation lives in another process, as the worker client's transpor
 and codec seams do, and it lets a deployment swap an implementation without
 subclassing anything.
 
+Tracing. Leave successful OpenTelemetry span statuses at their default `UNSET`;
+do not explicitly set `OK` or reset an error status on success. Protocol status
+attributes, such as gRPC status codes, are separate. See
+[Trace status](https://readie.org/docs/contributing/conventions#trace-status).
+
 ## Commits and pull requests
 
 Write the commit subject in the imperative mood, under about 72 characters, with
@@ -160,11 +178,14 @@ no trailing period. The body explains what was broken and why the fix has its
 shape, because the diff already shows what changed.
 
 CI must be green. It checks lint, types, and tests for all six components,
-`go test -race` for the worker, `buf` for the protos, no generated-stub drift,
-and that the images still build. The router and worker images are built in full,
-and the worker is built against a stub base because it embeds no rootfs. The
-pipeline's targets are tens of GB and cannot be built on a runner with 14 GB of
-disk, so CI only lints them. State what a green run proves and nothing more.
+`go test -race` for the worker, `buf` for the protos, and no generated-stub drift.
+The `images build` job checks that the default Compose configuration renders
+without Grafana credentials, keeps the worker mounts, and disables trace export
+with no collector, including under the `gpu` profile. It builds the router
+image without Grafana credentials and builds the worker image against a stub
+base because it embeds no rootfs. CI builds the pipeline's Go helper and checks
+the pipeline Dockerfile without building the full root filesystem. Rendering
+Compose checks configuration; it does not start the stack.
 
 ## What is deliberately not done
 

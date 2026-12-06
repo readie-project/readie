@@ -52,11 +52,11 @@ When a call succeeds and the request belongs to a session, the container becomes
 
 A call that returns an error from the function still counts as a success for the worker, because the sandbox ran correctly. See [Executor protocol](/docs/architecture/executor-protocol). A failure of the sandbox itself, a timeout, or a client that disconnected destroys the container instead.
 
-Cleanup runs in the background after the response is sent, with its own 30-second limit (`ReleaseTimeout`), so the caller does not wait for teardown.
+After the worker receives its server-side gRPC end notification, a background finalizer releases the container, and only then collects the executor's JSON [timing trailer](/docs/architecture/executor-protocol#telemetry-trailer) for recorded, sampled attempts. Release has its own 30-second limit (`ReleaseTimeout`). The wait for the response to finish has the same limit. A stalled client or trailer therefore delays neither reuse nor the completed call, and only costs that call's executor timings. The finalizer closes the executor socket when collection ends. Missing or invalid telemetry does not change reuse eligibility.
 
 ## Resuming an idle container
 
-If the next call in the session names the container, the worker creates nothing. It clears the idle timer and re-applies the memory limit for the new call. If the container is already gone, for example because it was reaped, the update fails, the worker reports `ERROR`, and the call fails. The worker never retries a resumed call automatically.
+If the next call in the session names the container, the worker first waits for the release of the previous call on that container, which prevents that release from overwriting the new call's busy state. It does not wait for telemetry collection. Independent containers do not wait. The worker creates nothing. It clears the idle timer and re-applies the memory limit for the new call. If the container is already gone, for example because it was reaped, the update fails, the worker reports `ERROR`, and the call fails. The worker never retries a resumed call automatically.
 
 ## Idle timeout and reaping
 
@@ -78,7 +78,7 @@ If the function has side effects, such as writing to an external service, a retr
 
 ## Reclaiming orphans
 
-If a worker crashes, its containers and host directories remain. On startup, before it accepts requests, the worker lists every container whose name carries its prefix and destroys them. It does the same during shutdown, after waiting up to `ReleaseTimeout` for in-flight cleanups. A failure in this step is logged and does not stop the worker from starting.
+If a worker crashes, its containers and host directories remain. On startup, before it accepts requests, the worker lists every container whose name carries its prefix and destroys them. It does the same during shutdown, after draining in-flight finalization for the trailer read deadline plus `ReleaseTimeout`. A failure in this step is logged and does not stop the worker from starting.
 
 ## Starting without checkpoints
 

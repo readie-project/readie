@@ -42,6 +42,22 @@ Running user code is the purpose of the product, and [gVisor](/docs/concepts/glo
 
 The remaining risk is a gVisor escape. The gVisor version is pinned in one place, and checkpoints depend on it, so upgrading it requires rebuilding the checkpoints. Monitor the [gVisor security advisories](https://github.com/google/gvisor/security/advisories).
 
+## Telemetry transport
+
+The base Compose stack disables trace export by default. The [observability overlay](/docs/contributing/view-traces) configures the router and workers to export to a private collector over plaintext OTLP/gRPC. Only the collector receives backend credentials; its listener is not published on the host. External collectors require TLS on both ends. Telemetry export settings do not configure inbound service RPC security and are not forwarded into executor sandboxes. See [Telemetry export](/docs/architecture/security-model#telemetry-export) and [Configure tracing](/docs/contributing/configure-services#configure-tracing).
+
+## Executor-reported telemetry
+
+The executor does not contact the collector. It sends a bounded JSON timing
+trailer over the existing sandbox socket after its result. The worker validates
+and reconstructs sampled spans after gRPC completes, with fixed names and outcomes
+and no user payload or exception text. User code shares the reporting process,
+so these observations are untrusted. See [Executor telemetry](/docs/architecture/security-model#executor-telemetry).
+
+## Client-reported telemetry
+
+Completion reports are untrusted client assertions. The router requires a per-execution capability, validates each report, and marks the resulting span as client-reported. See [Client telemetry](/docs/architecture/security-model#client-telemetry).
+
 ## Expected behavior
 
 The following behaviors are not vulnerabilities:

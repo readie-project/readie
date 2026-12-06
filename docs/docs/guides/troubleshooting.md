@@ -83,6 +83,12 @@ Entries that are not valid requirement strings are rejected on the local machine
 
 The message `RemoteTimeoutError: DEADLINE_EXCEEDED from ...: the execution timed out` means the call exceeded a deadline. For a long call, pass a longer `timeout`. See [Tune your calls](/docs/guides/configure#set-timeouts-for-long-calls).
 
+## Missing completion reports
+
+Use `client_reports=True` with a built-in transport. Cancellation, queue overflow, an upload failure or a service without report support can leave a call unreported. If reports are consistently missing, check that the client clock is synchronized with the service, because the service rejects reports with inconsistent timestamps. Report rejection does not change the execution result.
+
+Close the client to give pending uploads time to finish; use `await client.aclose()` in async code. Closing permits a bounded drain, not guaranteed delivery. See [Completion reports](/docs/guides/sdk#completion-reports).
+
 ## Get help
 
 If the problem remains, see the [FAQ](/docs/getting-started/faq). Alternatively, [open an issue](https://github.com/readie-project/readie/issues/new/choose) that includes the full error message and the Python version.

@@ -1,57 +1,72 @@
-/* Slim footer: one row, light surface, no column headings. */
+/* Footer: the wordmark, status and copyright on one side, columns of links under headings on
+   the other. Light surface, after the Docusaurus and React sites. */
 .footer {
   --ifm-footer-background-color: var(--rd-band);
   --ifm-footer-color: var(--ifm-font-color-secondary);
   --ifm-footer-link-color: var(--ifm-font-color-secondary);
   --ifm-footer-link-hover-color: var(--ifm-color-primary);
-  --ifm-footer-padding-vertical: 1rem;
+  --ifm-footer-padding-vertical: 2.5rem;
   border-top: 1px solid var(--ifm-toc-border-color);
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
-.row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem 1.5rem;
+.inner {
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, 3fr);
+  gap: 2rem 3rem;
 }
 
-.links {
+.brand {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 1.25rem;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.home {
+  display: inline-flex;
+  color: var(--rd-ink);
+}
+
+.wordmark {
+  height: 1.5rem;
+  width: auto;
 }
 
 .copyright {
   margin: 0;
+  white-space: pre-line;
 }
 
-.end {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  margin-left: auto;
-  gap: 0.25rem 1.5rem;
+.columns {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1.5rem 2rem;
 }
 
-.status {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
+.title {
+  margin: 0 0 0.75rem;
+  font-weight: 600;
+  color: var(--rd-ink);
 }
 
-.dot {
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: 50%;
-  background: var(--ifm-color-emphasis-500);
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
 }
 
-.up {
-  background: var(--ifm-color-success);
+/* The brand moves above the columns, then the columns go two by two. */
+@media (max-width: 996px) {
+  .inner {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
-.down {
-  background: var(--ifm-color-danger);
+@media (max-width: 560px) {
+  .columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }

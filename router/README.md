@@ -211,8 +211,57 @@ orchestrator never routes to a half-initialized process. On shutdown, health
 changes to `NOT_SERVING` before the drain, so a load balancer stops sending new
 work while in-flight executions finish.
 
-The drain runs only because `main.py` installs SIGTERM and SIGINT handlers.
-Without them, `docker stop` sends SIGKILL and the graceful stop never runs.
+`main.py` handles SIGTERM and SIGINT by draining the application before shutting
+down the tracer. Compose allows 35 seconds before SIGKILL: the default request
+drain uses up to 25 seconds and the trace flush waits up to five seconds.
+
+## Client completion reports
+
+`ProxyService/SubmitClientReport` accepts one logical completion report for an
+execution. Clients opt in with `ExecutionConfig.client_reports`. After validating
+the first header, the router sends `readie-client-report-token` in initial gRPC
+metadata, before waiting for a session or placing work. Unrecorded executions and
+a full or disabled capability store omit the token without failing execution.
+
+The router starts a new root trace at the public boundary and ignores incoming
+trace context, sampling flags, and baggage. Router-to-worker propagation remains
+enabled. The process-local `client_reports.py` store keeps capability digests,
+server execution IDs, and parent `SpanContext` values, not live span objects.
+Tokens are random 256-bit bearer capabilities and must not be logged. Stored
+request/session correlation strings are truncated to 256 characters so a large
+execution header cannot inflate each retained grant.
+
+Reports contain only wall timestamps, monotonic duration, outcome, and an error
+enum. The router validates at most 1 KiB, then creates an INTERNAL
+`client.reported_e2e` child of the saved root, even after that root ends. Its
+start is the reported start and its end is start plus monotonic duration; the raw
+reported end remains an attribute. The interval is synthetic and may surround
+its parent. `readie.telemetry.source=client_report` distinguishes untrusted client
+assertions from server measurements. Error/cancelled reports mark only the child
+as ERROR and never alter the execution outcome.
+
+Grant issuance captures the router's wall time. A start can precede issuance by
+up to `CLIENT_REPORT_START_WINDOW` seconds (default `60`) for serialization and
+transit, plus `CLIENT_REPORT_CLOCK_SKEW` seconds (default `5`), or follow
+issuance by at most the skew. The wall end cannot precede the start. Neither the
+wall end nor start plus monotonic duration can exceed report receipt by more
+than the skew. The router computes receipt from the issuance
+anchor and monotonic elapsed time. It accepts only success, cancellation or an
+error with a known error category.
+
+Identical retries succeed without another span; conflicting reports receive
+`ALREADY_EXISTS`. Invalid payloads receive `INVALID_ARGUMENT`, oversized reports
+receive `RESOURCE_EXHAUSTED`, and unknown/expired capabilities receive a generic
+`PERMISSION_DENIED`. Authentication on this unary RPC follows the same policy as
+execution, in addition to the capability check. Acceptance means best-effort
+export, not durable delivery.
+
+Active grants expire after `SESSION_WAIT_TIMEOUT + EXECUTION_TIMEOUT +
+CLIENT_REPORT_TTL`. Handler teardown shortens the remaining lifetime to at most
+`CLIENT_REPORT_TTL`. Accepted-report tombstones occupy capacity until expiration;
+the existing reaper and issuance path remove expired entries. Capacity exhaustion
+omits new capabilities rather than evicting unexpired grants. A restart loses all
+grants. This supports one router, not report delivery across replicas.
 
 ## Configuration
 
@@ -221,24 +270,81 @@ the field names below in upper case. A `.env` file is honored if present. For th
 full variable reference, see
 [Configuration reference](https://readie.org/docs/contributing/configuration-reference).
 
-| Variable | Description |
-| --- | --- |
-| `BIND_HOST`, `PORT` | Address the server binds. |
-| `SERVICE_NAME` | Name the router advertises to workers. |
-| `MAX_CONCURRENT_RPCS`, `MAX_MESSAGE_BYTES` | Inbound gRPC limits. |
-| `DEFAULT_MEMORY`, `MEMORY_HEADROOM` | Placement. `DEFAULT_MEMORY` is the memory budget for a request that sets none. `MEMORY_HEADROOM` is the fraction of a worker's memory that the router commits. |
-| `CATALOGUE_DIR` | Directory of per-flavor `<flavor>.json` catalogues. If absent, every request cold-starts. |
-| `AUTH_TOKEN` | Bearer token required on ProxyService. If unset, authentication is disabled. |
-| `SESSION_WAIT_TIMEOUT`, `EXECUTION_TIMEOUT` | Per-request bounds. |
-| `PROBE_INTERVAL`, `PROBE_TIMEOUT`, `PROBE_FAILURE_THRESHOLD` | Liveness probing. |
-| `REAPER_INTERVAL`, `WORKER_TTL`, `EXECUTOR_TTL`, `EXECUTOR_ERROR_TTL` | Eviction of workers, executors, and leases. Sessions have no TTL of their own (see Session lifetime and tombstones). |
-| `SHUTDOWN_GRACE` | Drain budget on SIGTERM. |
-| `LOG_LEVEL`, `LOG_FORMAT` | Logging. `LOG_FORMAT` is `json` or `console`. |
+| Variable                                                              | Description                                                                                                                                                    |
+| --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BIND_HOST`, `PORT`                                                   | Address the server binds.                                                                                                                                      |
+| `SERVICE_NAME`                                                        | Name the router advertises to workers.                                                                                                                         |
+| `MAX_CONCURRENT_RPCS`, `MAX_MESSAGE_BYTES`                            | Inbound gRPC limits.                                                                                                                                           |
+| `DEFAULT_MEMORY`, `MEMORY_HEADROOM`                                   | Placement. `DEFAULT_MEMORY` is the memory budget for a request that sets none. `MEMORY_HEADROOM` is the fraction of a worker's memory that the router commits. |
+| `CATALOGUE_DIR`                                                       | Directory of per-flavor `<flavor>.json` catalogues. If absent, every request cold-starts.                                                                      |
+| `AUTH_TOKEN`                                                          | Bearer token required on ProxyService. If unset, authentication is disabled.                                                                                   |
+| `SESSION_WAIT_TIMEOUT`, `EXECUTION_TIMEOUT`                           | Per-request bounds.                                                                                                                                            |
+| `PROBE_INTERVAL`, `PROBE_TIMEOUT`, `PROBE_FAILURE_THRESHOLD`          | Liveness probing.                                                                                                                                              |
+| `REAPER_INTERVAL`, `WORKER_TTL`, `EXECUTOR_TTL`, `EXECUTOR_ERROR_TTL` | Eviction of workers, executors, and leases. Sessions have no TTL of their own (see Session lifetime and tombstones).                                           |
+| `SHUTDOWN_GRACE`                                                      | Drain budget on SIGTERM.                                                                                                                                       |
+| `LOG_LEVEL`, `LOG_FORMAT`                                             | Logging. `LOG_FORMAT` is `json` or `console`.                                                                                                                  |
+| `CLIENT_REPORT_TTL`                                                   | Positive report grace in seconds, default `300`; active grant deadlines are also bounded as described above.                                                   |
+| `CLIENT_REPORT_CAPACITY`                                              | Maximum grants plus accepted-report tombstones, default `10000`; `0` disables issuance.                                                                        |
+| `CLIENT_REPORT_MAX_DURATION`                                          | Maximum reported monotonic duration in seconds, default `86400`; must be positive and finite.                                                                  |
+| `CLIENT_REPORT_START_WINDOW`                                          | Seconds a reported start may precede the router reading the request header, default `60`; covers client serialization and connection. Non-negative and finite. |
+| `CLIENT_REPORT_CLOCK_SKEW`                                            | Seconds of client wall-clock difference accepted on reported start and end times, default `5`. Non-negative and finite.                                       |
 
 `BIND_HOST` and `SERVICE_NAME` are separate settings. `BIND_HOST` is the
 interface the server listens on, and `SERVICE_NAME` is the hostname that peers
 use to reach the router. Binding a hostname such as `router:50051` works only
 where that name resolves to a local interface.
+
+### OpenTelemetry
+
+`telemetry.py` reads standard, case-sensitive `OTEL_*` process environment
+variables and builds and shuts down the provider. The router's `.env` settings
+file does not configure OpenTelemetry. Base Compose disables trace export by
+default and needs no Grafana credentials. The optional
+[observability overlay](../docs/docs/contributing/view-traces.md) enables OTLP
+export to a private collector.
+
+- Compose sets `OTEL_SERVICE_NAME=readie-router`, independent of the advertised
+  hostname. The SDK uses `OTEL_RESOURCE_ATTRIBUTES` for additional attributes,
+  gives `OTEL_SERVICE_NAME` precedence over its `service.name` attribute, and
+  uses its `unknown_service` fallback when neither supplies a name.
+- `OTEL_EXPORTER_OTLP_ENDPOINT` defaults to `https://localhost:4317`. The observability
+  overlay sets `http://telemetry-agent:4317`. TLS is no longer forced off. Standard
+  headers, CA certificates, and client certificate/key settings use SDK handling.
+- The router supports `OTEL_TRACES_EXPORTER=otlp` (the standalone default, also used
+  for an empty selector) and `OTEL_EXPORTER_OTLP_PROTOCOL=grpc`. `OTEL_SDK_DISABLED=true`
+  or `OTEL_TRACES_EXPORTER=none` disables recording and skips exporter setup.
+  An explicit SDK disable also skips validation of the exporter selector.
+- Signal-specific `OTEL_EXPORTER_OTLP_TRACES_*` settings override generic
+  settings. Use lowercase values for the exporter and protocol. Unset endpoint,
+  protocol, and timeout variables to use the fallback; empty values are invalid.
+  Export timeout variables use milliseconds, default `10000`; the tracing
+  configuration converts them to the Python exporter's seconds API.
+- The SDK reads `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG`, and standard
+  batch processor settings. Compose uses `parentbased_traceidratio` with
+  `READIE_TRACE_SAMPLE_RATIO`, default `1.0`. Public callers cannot choose the
+  trace identity or sampling decision; workers preserve the router's decision.
+- Application draining precedes tracer shutdown, which has a five-second
+  best-effort wait budget. Telemetry loss never changes a completed result.
+
+The `ProxyService/RequestExecution` root span records requested budgets in three
+parallel integer arrays: `config.budgets.kind`, `config.budgets.alloc` and
+`config.budgets.max`. They preserve wire order and are absent when the client
+requests no budgets.
+
+The span records the final gRPC code in `rpc.grpc.status_code` and, on failure,
+the classified client-visible message in `readie.status_message`, never worker
+or exception text. Following the OpenTelemetry gRPC server conventions, only
+`UNKNOWN`, `DEADLINE_EXCEEDED`, `UNIMPLEMENTED`, `INTERNAL`, `UNAVAILABLE` and
+`DATA_LOSS` set span status `ERROR`, with `error.type` set to the code name. Caller
+errors such as `INVALID_ARGUMENT`, `RESOURCE_EXHAUSTED` and `NOT_FOUND` leave the
+status `UNSET`. An exception that escapes the handler reaches the client as
+`UNKNOWN` and records its class, not its message, in `error.type`.
+
+The former `OTEL_AGENT_ENDPOINT` setting is removed. Use
+`OTEL_EXPORTER_OTLP_ENDPOINT` instead. Grafana credentials belong only on the
+collector, whose upstream deployment setting is `GRAFANA_OTLP_ENDPOINT`.
+See the shared [OpenTelemetry reference](https://readie.org/docs/contributing/configuration-reference#opentelemetry)
+for defaults and supported settings.
 
 ## Persistence
 

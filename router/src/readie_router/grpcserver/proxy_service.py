@@ -14,16 +14,21 @@ point, which makes awaiting during cleanup fraught; a coroutine can hold a
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import cast
 
 import grpc
 import structlog
+from opentelemetry import trace
+from opentelemetry.context import Context
 
+from readie_router import instrument
+from readie_router.client_reports import METADATA_KEY, ClientReports, ReportError
 from readie_router.errors import InvalidRequestError, RouterError
 from readie_router.grpcserver.session_gate import SessionGate
 from readie_router.grpcserver.status import to_status
-from readie_router.logging import (
+from readie_router.instrument import (
     KEY_CHECKPOINT_ID,
     KEY_CONTAINER_ID,
     KEY_ERROR,
@@ -65,59 +70,132 @@ class ProxyService(proxy_pb2_grpc.ProxyServiceServicer):
         *,
         execution_timeout: float,
         default_memory: int,
+        reports: ClientReports,
+        tracer: trace.Tracer | None = None,
     ) -> None:
+        self._log = instrument.get_logger("grpcserver.proxy")
+        self._trace = tracer or trace.get_tracer("router.grpcserver.proxy")
+        self._reports = reports
         self._scheduler = scheduler
         self._executions = executions
         self._gate = gate
         self._execution_timeout = execution_timeout
         self._default_memory = default_memory
-        self._log = structlog.get_logger("grpcserver.proxy")
 
     async def RequestExecution(  # noqa: N802 - the generated interface names it
         self,
-        request_iterator: grpc.aio.MessageIterator,
+        request_iterator: AsyncIterator[proxy_pb2.ClientExecutionRequest],
         context: grpc.aio.ServicerContext,
     ) -> None:
         """Run one execution on the client's behalf."""
+        with self._trace.start_as_current_span(
+            "ProxyService/RequestExecution",
+            context=Context(),  # public callers cannot choose trace identity or sampling
+            kind=trace.SpanKind.SERVER,
+            # `context.abort` raises after the failure has already been classified.
+            record_exception=False,
+            set_status_on_exception=False,
+        ) as span:
+            try:
+                await self._execute_request(request_iterator, context, span)
+            except grpc.aio.AbortError:
+                # `_execute_request` recorded the classified status before aborting.
+                raise
+            except asyncio.CancelledError:
+                _record_status(span, grpc.StatusCode.CANCELLED, "the call was cancelled")
+                raise
+            except Exception as exc:
+                # The server turns an escaping exception into UNKNOWN. Record only
+                # the class: the message can carry worker or payload details.
+                _record_status(span, grpc.StatusCode.UNKNOWN, "internal router error")
+                span.set_attribute("error.type", f"{type(exc).__module__}.{type(exc).__qualname__}")
+                raise
+            _record_status(span, grpc.StatusCode.OK, "")
+
+    async def _execute_request(
+        self,
+        request_iterator: AsyncIterator[proxy_pb2.ClientExecutionRequest],
+        context: grpc.aio.ServicerContext,
+        span: trace.Span,
+    ) -> None:
         try:
             header = await self._read_header(request_iterator, context)
         except InvalidRequestError as exc:
-            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(exc))
-            return
-
-        log = self._log.bind(
-            **{KEY_REQUEST_ID: header.request_id, KEY_SESSION_ID: header.session_id}
-        )
-
-        try:
-            # An empty session_id means "not part of any session" - there is
-            # no affinity to read and no one else who could ever share this
-            # key, so gating it would only make every such call queue behind
-            # every other one on the same "" lock for nothing.
-            if header.session_id:
-                # Serialise per session before placing: the placement decision
-                # reads the session's affinity, and a concurrent request must
-                # not observe it mid-flight.
-                async with self._gate.hold(header.session_id):
-                    await self._run(header, request_iterator, context, log)
-            else:
-                await self._run(header, request_iterator, context, log)
-        except BaseExceptionGroup as group:
-            # The relay runs its two pumps under a TaskGroup, which reports any
-            # failure as a group. Without unwrapping, a perfectly classifiable
-            # worker error would reach the client as UNKNOWN.
-            failure = _representative(group)
-            code, message = to_status(failure)
-            log.warning("execution failed", **{KEY_ERROR: str(failure)}, code=code.name)
-            await context.abort(code, message)
-        except (RouterError, grpc.aio.AioRpcError) as exc:
             code, message = to_status(exc)
-            log.warning("execution rejected", **{KEY_ERROR: str(exc)}, code=code.name)
-            await context.abort(code, message)
+            _record_status(span, code, message)
+            await context.abort(code, str(exc))
+
+        config = header.config
+        span.set_attributes(
+            {
+                "request_id": header.request_id,
+                "session_id": header.session_id,
+                "config.imports": list(config.imports),
+                "config.gpu": config.gpu,
+                "config.disable_optimized_execution": config.disable_optimized_execution,
+            }
+        )
+        if config.budgets:
+            span.set_attributes(
+                {
+                    "config.budgets.kind": [budget.kind for budget in config.budgets],
+                    "config.budgets.alloc": [budget.alloc for budget in config.budgets],
+                    "config.budgets.max": [budget.max for budget in config.budgets],
+                }
+            )
+        with (
+            self._reports.grant_report_token(span, header) as client_report_token,
+            structlog.contextvars.bound_contextvars(
+                **{KEY_REQUEST_ID: header.request_id, KEY_SESSION_ID: header.session_id}
+            ),
+        ):
+            if client_report_token:
+                await context.send_initial_metadata(((METADATA_KEY, client_report_token),))
+            try:
+                # An empty session_id means "not part of any session" - there is
+                # no affinity to read and no one else who could ever share this
+                # key, so gating it would only make every such call queue behind
+                # every other one on the same "" lock for nothing.
+                if header.session_id:
+                    # Serialise per session before placing: the placement decision
+                    # reads the session's affinity, and a concurrent request must
+                    # not observe it mid-flight.
+                    async with self._gate.hold(header.session_id):
+                        await self._run(header, request_iterator, context)
+                else:
+                    await self._run(header, request_iterator, context)
+            except BaseExceptionGroup as group:
+                # The relay runs its two pumps under a TaskGroup, which reports any
+                # failure as a group. Without unwrapping, a perfectly classifiable
+                # worker error would reach the client as UNKNOWN.
+                failure = _representative(group)
+                code, message = to_status(failure)
+
+                self._log.warning("execution failed", **{KEY_ERROR: str(failure)}, code=code.name)
+                _record_status(span, code, message)
+                await context.abort(code, message)
+            except (RouterError, grpc.aio.AioRpcError) as exc:
+                code, message = to_status(exc)
+
+                self._log.warning("execution rejected", **{KEY_ERROR: str(exc)}, code=code.name)
+                _record_status(span, code, message)
+                await context.abort(code, message)
+
+    async def SubmitClientReport(  # noqa: N802 - generated interface
+        self,
+        request: proxy_pb2.SubmitClientReportRequest,
+        context: grpc.aio.ServicerContext,
+    ) -> proxy_pb2.SubmitClientReportResponse:
+        """Accept a bounded client assertion, independently of execution."""
+        try:
+            self._reports.submit(request)
+        except ReportError as exc:
+            await context.abort(exc.status, "client report rejected")
+        return proxy_pb2.SubmitClientReportResponse()
 
     async def _read_header(
         self,
-        request_iterator: grpc.aio.MessageIterator,
+        request_iterator: AsyncIterator[proxy_pb2.ClientExecutionRequest],
         context: grpc.aio.ServicerContext,  # noqa: ARG002
     ) -> proxy_pb2.ClientExecutionRequest:
         """Consume and validate the first message.
@@ -143,9 +221,8 @@ class ProxyService(proxy_pb2_grpc.ProxyServiceServicer):
     async def _run(
         self,
         header: proxy_pb2.ClientExecutionRequest,
-        request_iterator: grpc.aio.MessageIterator,
+        request_iterator: AsyncIterator[proxy_pb2.ClientExecutionRequest],
         context: grpc.aio.ServicerContext,
-        log: structlog.stdlib.BoundLogger,
     ) -> None:
         """Place the request, then relay it."""
         placement = self._scheduler.provision(
@@ -155,53 +232,54 @@ class ProxyService(proxy_pb2_grpc.ProxyServiceServicer):
                 demand=self._to_demand(header.config),
             )
         )
-        log = log.bind(
-            **{
-                KEY_WORKER_ID: placement.worker_id,
-                KEY_CHECKPOINT_ID: placement.checkpoint_id,
-                KEY_CONTAINER_ID: placement.container_id,
-            },
-            warm=placement.warm,
-        )
-        log.info("execution placed")
-        if placement.ignored_packages:
-            # Not installed: the base image already carries them, whatever
-            # version was asked for. The client is told too (see _relay).
-            log.info(
-                "packages already in the base image were not installed",
-                ignored_packages=list(placement.ignored_packages),
-                installed_versions=dict(placement.ignored_versions),
-            )
 
-        outcome = Outcome.FAILURE  # zero value: fail safe, as the worker does
-        relay = _Relay()
-        try:
-            await self._relay(
-                placement,
-                request_iterator=request_iterator,
-                context=context,
-                relay=relay,
-                log=log,
-            )
-            outcome = Outcome.SUCCESS
-        finally:
-            # Synchronous, so it cannot deadlock or be skipped on teardown.
-            self._scheduler.release(placement.request_id, outcome)
-            log.info(
-                "execution finished",
-                outcome=outcome.name.lower(),
-                responses=relay.responses,
-                payload_bytes=relay.payload_bytes,
-            )
+        placement_attrs: dict[str, int | str | bool] = {
+            KEY_WORKER_ID: placement.worker_id,
+            KEY_CHECKPOINT_ID: placement.checkpoint_id,
+            KEY_CONTAINER_ID: placement.container_id,
+            "warm": placement.warm,
+        }
+        span = trace.get_current_span()
+        span.add_event("execution placed", placement_attrs)
+        with structlog.contextvars.bound_contextvars(**placement_attrs):
+            self._log.info("execution placed")
+            if placement.ignored_packages:
+                self._log.info(
+                    "packages already in the base image were not installed",
+                    request_id=placement.request_id,
+                    ignored_packages=list(placement.ignored_packages),
+                    installed_versions=dict(placement.ignored_versions),
+                )
+
+            outcome = Outcome.FAILURE  # zero value: fail safe, as the worker does
+            relay = _Relay()
+            try:
+                await self._relay(
+                    placement,
+                    request_iterator=request_iterator,
+                    context=context,
+                    relay=relay,
+                )
+                outcome = Outcome.SUCCESS
+            finally:
+                # Synchronous, so it cannot deadlock or be skipped on teardown.
+                self._scheduler.release(placement.request_id, outcome)
+
+                execution_attrs: dict[str, int | str] = {
+                    "outcome": outcome.name.lower(),
+                    "responses": relay.responses,
+                    "payload_bytes": relay.payload_bytes,
+                }
+                span.add_event("execution finished", execution_attrs)
+                self._log.info("execution finished", **execution_attrs)
 
     async def _relay(
         self,
         placement: Placement,
         *,
-        request_iterator: grpc.aio.MessageIterator,
+        request_iterator: AsyncIterator[proxy_pb2.ClientExecutionRequest],
         context: grpc.aio.ServicerContext,
         relay: _Relay,
-        log: structlog.stdlib.BoundLogger,
     ) -> None:
         """Pump the client stream to the worker and the worker's back."""
         stream = self._executions.open(placement.worker_uri, timeout=self._execution_timeout)
@@ -228,7 +306,7 @@ class ProxyService(proxy_pb2_grpc.ProxyServiceServicer):
             async with asyncio.TaskGroup() as tasks:
                 tasks.create_task(self._pump_requests(placement, request_iterator, stream))
                 tasks.create_task(
-                    self._pump_responses(placement, stream, context=context, relay=relay, log=log)
+                    self._pump_responses(placement, stream, context=context, relay=relay)
                 )
         finally:
             # Cancel is synchronous. If the client vanished mid-stream the
@@ -238,7 +316,7 @@ class ProxyService(proxy_pb2_grpc.ProxyServiceServicer):
     async def _pump_requests(
         self,
         placement: Placement,
-        request_iterator: grpc.aio.MessageIterator,
+        request_iterator: AsyncIterator[proxy_pb2.ClientExecutionRequest],
         stream: ExecutionStream,
     ) -> None:
         """Forward the client's payload chunks to the worker.
@@ -268,7 +346,6 @@ class ProxyService(proxy_pb2_grpc.ProxyServiceServicer):
         *,
         context: grpc.aio.ServicerContext,
         relay: _Relay,
-        log: structlog.stdlib.BoundLogger,
     ) -> None:
         """Forward the worker's output to the client."""
         async for response in stream:
@@ -283,7 +360,9 @@ class ProxyService(proxy_pb2_grpc.ProxyServiceServicer):
                     response.checkpoint_id,
                 )
                 if response.container_id and response.container_id != placement.container_id:
-                    log.debug("bound to container", **{KEY_CONTAINER_ID: response.container_id})
+                    self._log.debug(
+                        "bound to container", **{KEY_CONTAINER_ID: response.container_id}
+                    )
 
             relay.responses += 1
             kind = response.WhichOneof("data")
@@ -432,3 +511,33 @@ def _client_response(
     elif kind == "logs":
         message.logs = response.logs
     return message
+
+
+# OpenTelemetry's gRPC conventions mark a server span as failed only for these
+# codes. The others describe the caller's request (a bad argument, a busy
+# session, an expired one), so the span status stays UNSET for them.
+_SERVER_ERROR_CODES = frozenset(
+    {
+        grpc.StatusCode.UNKNOWN,
+        grpc.StatusCode.DEADLINE_EXCEEDED,
+        grpc.StatusCode.UNIMPLEMENTED,
+        grpc.StatusCode.INTERNAL,
+        grpc.StatusCode.UNAVAILABLE,
+        grpc.StatusCode.DATA_LOSS,
+    }
+)
+
+
+def _record_status(span: trace.Span, code: grpc.StatusCode, message: str) -> None:
+    """Record the RPC's final status on its server span.
+
+    ``message`` must be the classified, client-visible message, never an
+    exception's text, which can carry worker or payload details.
+    """
+    span.set_attribute("rpc.grpc.status_code", code.value[0])
+    if code is grpc.StatusCode.OK:
+        return
+    span.set_attribute("readie.status_message", message)
+    if code in _SERVER_ERROR_CODES:
+        span.set_attribute("error.type", code.name)
+        span.set_status(trace.StatusCode.ERROR, message)

@@ -421,8 +421,10 @@ html[data-scrolled] .navbar {
   border-radius: 999px;
 }
 
-/* Icon-only GitHub link. */
-.navbar-github {
+/* Icon-only navbar links (GitHub, Stats): the label is hidden and an SVG mask, drawn in the
+   link color, takes its place. */
+.navbar-github,
+.navbar-stats {
   width: 2.1rem;
   height: 2.1rem;
   padding: 0;
@@ -443,12 +445,32 @@ html[data-scrolled] .navbar {
     center / contain no-repeat;
 }
 
+.navbar-stats::before {
+  content: '';
+  width: 1.2rem;
+  height: 1.2rem;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='3' y='12' width='4.5' height='9' rx='1.2'/%3E%3Crect x='9.75' y='4' width='4.5' height='17' rx='1.2'/%3E%3Crect x='16.5' y='8.5' width='4.5' height='12.5' rx='1.2'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='3' y='12' width='4.5' height='9' rx='1.2'/%3E%3Crect x='9.75' y='4' width='4.5' height='17' rx='1.2'/%3E%3Crect x='16.5' y='8.5' width='4.5' height='12.5' rx='1.2'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+
+/* On the stats page the Stats link shows its label beside the icon, so the current page is named. */
+.navbar-stats.navbar__link--active {
+  width: auto;
+  gap: 0.4rem;
+  padding: 0.35rem 0.8rem 0.35rem 0.65rem;
+  font-size: 0.92rem;
+}
+
 .navbar-github svg {
   display: none;
 }
 
-/* In the mobile sidebar the GitHub link is a plain text menu item like the others. */
-.navbar-sidebar .navbar-github {
+/* In the mobile sidebar the icon links are plain text menu items like the others. */
+.navbar-sidebar .navbar-github,
+.navbar-sidebar .navbar-stats {
   width: auto;
   height: auto;
   margin-left: 0;
@@ -456,7 +478,8 @@ html[data-scrolled] .navbar {
   justify-content: flex-start;
 }
 
-.navbar-sidebar .navbar-github::before {
+.navbar-sidebar .navbar-github::before,
+.navbar-sidebar .navbar-stats::before {
   display: none;
 }
 
@@ -712,6 +735,7 @@ h4 code,
 
 }
 
+.navbar-stats,
 .navbar-github {
   margin-left: 0.25rem;
 }
