@@ -33,6 +33,10 @@
   text-wrap: pretty;
 }
 
+.status {
+  margin-top: 1.25rem;
+}
+
 .sectionText {
   margin: 0 0 1.75rem;
   color: var(--rd-ink-2);

@@ -4,6 +4,7 @@ import Layout from '@theme/Layout';
 import Heading from '@theme/Heading';
 import Link from '@docusaurus/Link';
 import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
+import ServiceStatus from '../components/ServiceStatus';
 import {fetchStats, statsUrl, type Percentiles, type Stats} from '../utils/fetchStats';
 
 import styles from './stats.module.css';
@@ -355,6 +356,7 @@ export default function StatsPage(): ReactNode {
               <Link to="/docs/architecture/request-lifecycle">Request lifecycle</Link> describes the path that a request
               takes through them.
             </p>
+            <ServiceStatus pill className={styles.status} />
           </div>
         </header>
         {state.kind === 'ready' ? (
