@@ -57,9 +57,10 @@ The following names are derived from `FLAVOR`:
 | `lint` | Lint every component, and lint and format-check the protos. |
 | `type` | Type-check the Python components. The Go worker has no `type` target. |
 | `test` | Test every component. The worker tests run with the race detector. Most tests use fakes and run anywhere. |
+| `system-test` | Run the system suite in `e2e/`: build and start NGINX, the router and a gVisor worker, run the installed SDK against them over TLS, and remove the stack. Needs a Linux/amd64 host with Docker, Docker Compose v2, OpenSSL and Python 3.12. |
 | `help` | List the annotated targets. |
 
-The command `make lint type test` is the full check that CI repeats.
+The command `make lint type test` repeats the component checks in CI. CI also runs `make system-test` as the `system` job.
 
 ### Per-component targets
 

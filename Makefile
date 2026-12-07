@@ -129,7 +129,7 @@ READIE_ALPHA := 0.006
 
 .PHONY: all install protos protos-python protos-go protos-lint protos-fmt protos-breaking clean-protos \
         rootfs-requirements worker-base pipeline-image analyzer-image analyze capture worker-image generation clean-artifacts \
-        router-% pkg-% executor-% pipeline-% playground-% worker-% lint type test help \
+        router-% pkg-% executor-% pipeline-% playground-% worker-% lint type test system-test help \
 		run-prod run-local run-prod-instrumented run-local-instrumented shutdown \
         docs-install docs-tools docs-protos docs-build docs-start docs-serve
 
@@ -400,6 +400,9 @@ test: ## Test every component
 	@$(MAKE) --no-print-directory -C pipeline test
 	@$(MAKE) --no-print-directory -C playground test
 	@$(MAKE) --no-print-directory -C worker test
+
+system-test: ## Run the system suite against a local stack (Linux/amd64, Docker)
+	e2e/run-local.sh
 
 # ---------------------------------------------------------------------------
 # Documentation site (Docusaurus, in docs/; Node version pinned in docs/.nvmrc)

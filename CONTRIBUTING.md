@@ -178,14 +178,33 @@ no trailing period. The body explains what was broken and why the fix has its
 shape, because the diff already shows what changed.
 
 CI must be green. It checks lint, types, and tests for all six components,
-`go test -race` for the worker, `buf` for the protos, and no generated-stub drift.
-The `images build` job checks that the default Compose configuration renders
-without Grafana credentials, keeps the worker mounts, and disables trace export
-with no collector, including under the `gpu` profile. It builds the router
-image without Grafana credentials and builds the worker image against a stub
-base because it embeds no rootfs. CI builds the pipeline's Go helper and checks
-the pipeline Dockerfile without building the full root filesystem. Rendering
-Compose checks configuration; it does not start the stack.
+`go test -race` for the worker, `buf` for the protos, no generated-stub drift, and
+the system suite. The `images build` job checks that the default Compose
+configuration renders without Grafana credentials, keeps the worker mounts, and
+disables trace export with no collector, including under the `gpu` profile. It
+builds the router image without Grafana credentials and builds the worker image
+against a stub base because it embeds no rootfs. CI builds the pipeline's Go
+helper and checks the pipeline Dockerfile without building the full root
+filesystem. Rendering Compose checks configuration; it does not start the stack.
+
+## System tests
+
+The system suite runs the installed `readie` SDK against a real NGINX proxy,
+router and worker over TLS. It covers a round trip, chunked asynchronous calls,
+session state and isolation, remote exceptions, and authentication. On a
+Linux/amd64 host with Python 3.12, OpenSSL, Docker, and Docker Compose v2, run:
+
+```bash
+make system-test
+```
+
+The script builds and starts its own stack, runs the tests, and removes the
+stack. Reports and failure logs go to `.build/e2e/`. The same tests run
+against a deployment with `e2e/run-deployed.sh`. CI runs the local suite on
+pull requests and pushes to `main`. `system-tests.yml` runs the deployed suite daily, and
+`publish.yml` runs it before each PyPI release. Both read the endpoint and token
+from the `system-tests` GitHub environment. See [`e2e/README.md`](e2e/README.md)
+for the variables, the fixture, and the setup of that environment.
 
 ## What is deliberately not done
 
@@ -206,6 +225,9 @@ The following items are listed so that nobody "fixes" one by accident.
 - `cloudpickle.loads` on router-supplied bytes in the client is an inherent
   remote-code-execution surface. It is confined behind a `ResultCodec` protocol
   and documented in [SECURITY.md](SECURITY.md).
-- gVisor is amd64-only and works by intercepting syscalls, so the sandbox path
-  cannot be exercised on Apple Silicon or in CI. State this limit and do not claim
-  that a green run proves more than it does.
+- gVisor is amd64-only and works by intercepting syscalls. The system suite runs
+  functions in gVisor in CI, but only as cold starts, because its fixture has no
+  checkpoints. Capturing and restoring a checkpoint is tested only by the
+  worker's real-runsc tests (`make -C worker test-e2e`), which need a real
+  Linux/amd64 gVisor host and do not run in CI. State this limit and do not
+  claim that a green run proves more than it does.
