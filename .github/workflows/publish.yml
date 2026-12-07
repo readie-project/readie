@@ -3,6 +3,14 @@ name: Publish pkg to PyPI
 on:
   release:
     types: [published]
+  # A manual run publishes an existing release when the deployment, not the
+  # release, is broken. Run it on the release tag so the version check passes.
+  workflow_dispatch:
+    inputs:
+      skip_system_tests:
+        description: Publish without the deployed system tests
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -48,6 +56,7 @@ jobs:
   system:
     name: Test release wheel against deployed Readie
     needs: build
+    if: ${{ !inputs.skip_system_tests }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: system-tests
@@ -57,7 +66,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
       - name: Download release wheel
@@ -84,6 +93,11 @@ jobs:
     needs:
       - build
       - system
+    # A failed system run blocks the release. Only a run skipped on purpose
+    # with skip_system_tests lets it through.
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success' &&
+          (needs.system.result == 'success' || needs.system.result == 'skipped') }}
     runs-on: ubuntu-latest
     environment:
       name: pypi

@@ -45,6 +45,9 @@ def test_chunked_async_payload():
     if len(encoded) % chunk_size == 0:
         payload += b"!"
         encoded = codec.encode_call(echo, (payload,), {})
+    # This checks the framing with the SDK's own encoder, before the call. It
+    # shows that the payload spans several messages at this chunk size. The
+    # call below then shows that such a payload survives the round trip.
     messages = list(
         RequestEncoder(chunk_size=chunk_size).encode(CallRef("preflight", ""), encoded)
     )
@@ -79,6 +82,9 @@ def test_session_retains_state_and_isolates_other_sessions():
                 readie.remote(client=client, session=original)(read_marker)()
                 == "session value"
             )
+        # A new session gets a new sandbox, so it starts without the marker. If
+        # the worker ever hands a closed session's sandbox to a new session,
+        # this assertion fails.
         with client.session() as separate:
             assert readie.remote(client=client, session=separate)(read_marker)() is None
 

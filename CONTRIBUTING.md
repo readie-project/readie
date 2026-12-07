@@ -178,49 +178,33 @@ no trailing period. The body explains what was broken and why the fix has its
 shape, because the diff already shows what changed.
 
 CI must be green. It checks lint, types, and tests for all six components,
-`go test -race` for the worker, `buf` for the protos, no generated-stub drift,
-and the system suite.
-The `images build` job checks that the default Compose configuration renders
-without Grafana credentials, keeps the worker mounts, and disables trace export
-with no collector, including under the `gpu` profile. It builds the router
-image without Grafana credentials and builds the worker image against a stub
-base because it embeds no rootfs. CI builds the pipeline's Go helper and checks
-the pipeline Dockerfile without building the full root filesystem. Rendering
-Compose checks configuration; it does not start the stack.
+`go test -race` for the worker, `buf` for the protos, no generated-stub drift, and
+the system suite. The `images build` job checks that the default Compose
+configuration renders without Grafana credentials, keeps the worker mounts, and
+disables trace export with no collector, including under the `gpu` profile. It
+builds the router image without Grafana credentials and builds the worker image
+against a stub base because it embeds no rootfs. CI builds the pipeline's Go
+helper and checks the pipeline Dockerfile without building the full root
+filesystem. Rendering Compose checks configuration; it does not start the stack.
 
 ## System tests
 
-Run the system suite with Python 3.12, OpenSSL, Docker, and Docker Compose v2
-on a Linux/amd64 host.
+The system suite runs the installed `readie` SDK against a real NGINX proxy,
+router and worker over TLS. It covers a round trip, chunked asynchronous calls,
+session state and isolation, remote exceptions, and authentication. On a
+Linux/amd64 host with Python 3.12, OpenSSL, Docker, and Docker Compose v2, run:
 
 ```bash
-e2e/run-local.sh
+make system-test
 ```
 
-The runner builds a small executor root filesystem, then starts NGINX, the
-router, and the normal worker in a dedicated Compose project. The installed
-SDK checks a round trip, chunked async requests, session isolation, remote
-exceptions, and authentication over TLS. The fixture uses cold starts.
-Reports and failure logs go to `.build/e2e/` by default. Set
-`READIE_E2E_REPORTS` to select a different directory. If the host cannot use
-Docker's default bridge for builds, set `READIE_E2E_BUILD_NETWORK=host` to
-use host networking during image builds. The running services use their
-Compose network.
-
-For a deployed run, install the SDK version under test and
-`e2e/requirements.txt` in a Python 3.12 environment. Set
-`READIE_E2E_ENDPOINT` to the TLS hostname and port,
-`READIE_AUTH_TOKEN` to the deployment's token, and `PYTHON` to that
-environment's interpreter if it differs from `python3.12`. Set
-`READIE_TLS_CA` when the deployment uses a private CA. Run
-`e2e/run-deployed.sh`.
-
-The scheduled and manual deployed workflow and the release gate use the
-`system-tests` GitHub environment. Configure its `READIE_E2E_ENDPOINT`
-variable and `READIE_AUTH_TOKEN` secret for a trusted, authenticated TLS
-deployment. Restrict the environment to the default branch and trusted
-release tags. The release check uses the candidate wheel before PyPI
-publication.
+The script builds and starts its own stack, runs the tests, and removes the
+stack. Reports and failure logs go to `.build/e2e/`. The same tests run
+against a deployment with `e2e/run-deployed.sh`. CI runs the local suite on
+pull requests and pushes to `main`. `system-tests.yml` runs the deployed suite daily, and
+`publish.yml` runs it before each PyPI release. Both read the endpoint and token
+from the `system-tests` GitHub environment. See [`e2e/README.md`](e2e/README.md)
+for the variables, the fixture, and the setup of that environment.
 
 ## What is deliberately not done
 
@@ -241,6 +225,9 @@ The following items are listed so that nobody "fixes" one by accident.
 - `cloudpickle.loads` on router-supplied bytes in the client is an inherent
   remote-code-execution surface. It is confined behind a `ResultCodec` protocol
   and documented in [SECURITY.md](SECURITY.md).
-- The Readie sandbox fixture requires Linux/amd64. The system CI job exercises
-  cold starts and session reuse. Checkpoint capture and restore are covered
-  separately by the worker's real-runsc tests.
+- gVisor is amd64-only and works by intercepting syscalls. The system suite runs
+  functions in gVisor in CI, but only as cold starts, because its fixture has no
+  checkpoints. Capturing and restoring a checkpoint is tested only by the
+  worker's real-runsc tests (`make -C worker test-e2e`), which need a real
+  Linux/amd64 gVisor host and do not run in CI. State this limit and do not
+  claim that a green run proves more than it does.

@@ -23,6 +23,7 @@ The repository contains these additional folders and files:
 - `catalogues/` holds one JSON file per [flavor](/docs/concepts/flavors-and-catalogues), for example `cpu.json`. The router reads these files to choose a checkpoint.
 - `.github/` holds CI workflows, the pull request template, and the issue templates.
 - `docs/` holds this documentation site.
+- `e2e/` holds the system suite, which runs the installed SDK against a real NGINX, router and worker. See [Pull requests](/docs/contributing/pull-requests).
 - The root `Makefile` runs the same verb in every component. `docker-compose.yml` and its `local` and `prod` variants start the router and a worker.
 - `docker-compose.observability.yml` adds the optional trace collector, which reads `otel-collector-config.yaml`. See [View traces in Grafana](/docs/contributing/view-traces).
 
@@ -67,6 +68,8 @@ Components agree on two contracts. A change to either requires coordinated edits
 | `worker/` | `_test.go` files next to the code | `worker/internal/integration` holds the larger scenarios. Fakes live in `worker/internal/testutil`. |
 
 The worker has four test tiers. Three run on any machine. The fourth, `make -C worker test-e2e`, requires a real amd64 gVisor host. The Testing section of the worker `README.md` describes the tiers.
+
+The system suite in `e2e/` tests the components together. It runs functions in gVisor without checkpoints and requires a Linux/amd64 host with Docker. The `README.md` in `e2e/` describes how to run it.
 
 ## Source layout
 

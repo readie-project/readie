@@ -68,19 +68,19 @@ The workflow is `.github/workflows/ci.yml`. It defines these jobs:
 | `generated stubs are current` | Installs the pinned generators, runs `make protos`, and fails if the working tree changed. |
 | `framing fixture is current` | Regenerates `executor/tests/data/frames.golden.json` and fails if it changed. See [Change the executor protocol](/docs/contributing/changing-executor-protocol). |
 | `images build` | Renders the default Compose configuration without Grafana credentials. Checks that it keeps the worker mounts, omits the collector, and disables trace export on the router and workers, including under the `gpu` profile. Builds the router without Grafana credentials, builds the worker against a stub base, builds the pipeline's Go helper, and checks the pipeline Dockerfile. |
-| `system` | Uses an installed SDK wheel to exercise NGINX, the router, the worker, and the Python executor inside gVisor. |
+| `system` | Runs the system suite: the SDK wheel built from the branch calls functions through NGINX, the router and the worker, and the executor runs them inside gVisor. |
 
 The Compose check validates configuration without starting containers. CI does not test capturing a checkpoint.
 
-Run the system suite locally on Linux/amd64 with Docker Compose v2, OpenSSL, and Python 3.12.
+The system suite is the set of end-to-end tests in `e2e/`. Run it locally on a Linux/amd64 host with Docker Compose v2, OpenSSL, and Python 3.12.
 
 ```bash
-e2e/run-local.sh
+make system-test
 ```
 
-The system job uses the same runner script. It exercises cold starts and session reuse with a small root filesystem and no checkpoints. The report and failure logs are available as a workflow artifact.
+The `system` job runs the same target. Its fixture has a small root filesystem and no checkpoints, so every call is a cold start. The report and failure logs are available as a workflow artifact. For the variables and the deployed mode, see [`e2e/README.md`](https://github.com/readie-project/readie/blob/main/e2e/README.md).
 
-A second workflow, `publish.yml`, publishes the `pkg` client to PyPI when a maintainer publishes a GitHub release. The release tag must match the version in `pkg/pyproject.toml`. Before publication, it runs the system suite against the configured TLS deployment with the candidate wheel.
+A second workflow, `publish.yml`, publishes the `pkg` client to PyPI when a maintainer publishes a GitHub release. The release tag must match the version in `pkg/pyproject.toml`. Before publication, it runs the system suite with the release wheel against the deployment named in the `system-tests` GitHub environment, and a failure blocks the release. A manual run of the workflow on the release tag can skip that step when the deployment is down. See [`e2e/README.md`](https://github.com/readie-project/readie/blob/main/e2e/README.md).
 
 A third workflow, `system-tests.yml`, runs the deployed system suite daily or on demand. It installs the latest published SDK by default and accepts a version for manual runs. Both deployed workflows obtain the endpoint and token from the `system-tests` GitHub environment.
 

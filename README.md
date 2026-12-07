@@ -340,9 +340,11 @@ Each of the following is a known gap and not an oversight.
 ## Platform
 
 gVisor is amd64-only and works by intercepting syscalls, which emulation
-interferes with. On Apple Silicon and in CI, the router-to-worker gRPC path, the
-executor framing, and the planner can be exercised, but capturing a checkpoint
-and executing a function cannot.
+interferes with. On Apple Silicon, the router-to-worker gRPC path, the executor
+framing, and the planner can be exercised, but capturing a checkpoint and
+executing a function cannot. In CI, the system suite in [`e2e/`](e2e/) runs
+functions in gVisor as cold starts. Capturing and restoring a checkpoint is not
+tested in CI.
 
 ## More information
 

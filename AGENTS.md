@@ -26,6 +26,7 @@ offline. Everything talks gRPC over contracts in `protos/`.
 | `playground/` | Python 3.12 | FastAPI service behind the docs playground, the MCP server (`/mcp`) and the stats page (`/stats`); runs visitor code under gVisor; calls Readie like any client |
 | `protos/`   | protobuf     | Wire contracts: `execution`, `proxy`, `registry`, `resources`             |
 | `docs/`     | Docusaurus   | Docs site (readie.org); Node pinned in `.nvmrc`                           |
+| `e2e/`      | Python 3.12  | System suite: the installed SDK against real NGINX, router and gVisor worker |
 
 Supporting: `.github/` (CI, CODEOWNERS, PR template), `catalogues/` (per-flavor
 router catalogues), `docker-compose.yml`, and the umbrella root `Makefile`.
@@ -46,7 +47,9 @@ Run these from the repo root; the root `Makefile` fans out to every component.
 - `make help`: list annotated targets.
 
 The Go worker runs under the race detector: `make worker-test` is `go test -race`.
-Most tests use fakes and run anywhere (see gVisor note below).
+Most tests use fakes and run anywhere (see gVisor note below). The system suite,
+`make system-test`, starts a real stack and needs a Linux/amd64 host with Docker;
+CI runs it as the `system` job. See `e2e/README.md`.
 
 ## Gotchas that bite agents
 
