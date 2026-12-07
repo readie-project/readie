@@ -18,7 +18,13 @@ A trace shows how the router and worker handle a Readie call. The Compose stack 
 
    ```bash
    GRAFANA_OTLP_ENDPOINT="https://otlp.example.com/otlp"
-   GRAFANA_OTLP_AUTH="Basic REPLACE_WITH_GRAFANA_AUTH"
+   GRAFANA_OTLP_AUTH="Basic REPLACE_WITH_BASE64_CREDENTIALS"
+   ```
+
+   The Authorization value is `Basic` followed by the base64 encoding of `<instance_id>:<token>`, where the instance ID and the `glc_` access-policy token come from Grafana's OpenTelemetry connection details. Build the encoded value with:
+
+   ```bash
+   printf '%s' '<instance_id>:<token>' | base64 -w0
    ```
 
    Only `telemetry-agent` receives these values. It reads `otel-collector-config.yaml`, accepts OTLP/gRPC from the router and workers on the private Compose network, and sends traces to Grafana and the debug exporter. Compose publishes no collector port.
