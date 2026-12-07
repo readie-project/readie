@@ -52,11 +52,17 @@ Any class with a matching `score` method can serve as a scorer. The client SDK f
 
 ## Test names
 
-A test name describes the behavior and not the function under test. For example, `test_the_version_is_two` and `test_the_golden_encoding_decodes_to_its_payload` describe behavior, whereas `test_result_2` does not.
+A test name describes the behavior and not the function under test. For example, `test_the_version_is_three` and `test_the_golden_encoding_decodes_to_its_payload` describe behavior, whereas `test_result_2` does not.
 
 If a test pins a bug that was fixed in the past, a comment on the test says so. That comment is often the only record of why the test exists. *(Review only.)*
 
 Every behavior change comes with a test. The pull request template asks for a test that fails without the change. See [Pull requests](/docs/contributing/pull-requests).
+
+## Trace status
+
+Leave the OpenTelemetry status of successful operations at its default, `UNSET` (`codes.Unset` in Go). Do not explicitly set `OK` on successful spans or write `UNSET` to reset an existing error status. This convention applies to RPC, execution-attempt, acquisition, executor-dial, release, and synthetic client-report and executor-report spans. Protocol status attributes such as a successful gRPC status code remain valid; they are separate from OpenTelemetry span status.
+
+Retain error status on failed operations. A gRPC server span follows the OpenTelemetry gRPC conventions: only `UNKNOWN`, `DEADLINE_EXCEEDED`, `UNIMPLEMENTED`, `INTERNAL`, `UNAVAILABLE` and `DATA_LOSS` set error status, and a caller error such as `INVALID_ARGUMENT` leaves the status `UNSET` with the code in `rpc.grpc.status_code`. A successful parent does not inherit an error solely because a child failed. Worker integration tests and router completion-report tests assert that successful spans remain unset.
 
 ## Tooling per language
 

@@ -129,6 +129,15 @@ const config: Config = {
         {type: 'docSidebar', sidebarId: 'contributing', position: 'right', label: 'Contribute'},
         // A section of the landing page, not a page: never shown as the current page.
         {to: '/#playground', label: 'Playground', position: 'right', activeBaseRegex: '^$'},
+        // An icon, like GitHub beside it, with its label only on the stats page and in the
+        // mobile menu.
+        {
+          to: '/stats',
+          label: 'Statistics',
+          position: 'right',
+          className: 'navbar-stats',
+          'aria-label': 'Usage statistics',
+        },
         {
           href: repoUrl,
           label: 'GitHub',
@@ -140,16 +149,45 @@ const config: Config = {
     },
     footer: {
       style: 'light',
+      // Columns grouped by what a visitor came for, after the Docusaurus and React sites: the
+      // documentation, the hosted service, the open-source community, and the pages that show
+      // how far to trust the service.
       links: [
-        {label: 'Quickstart', to: '/docs/getting-started/quickstart'},
-        {label: 'Architecture', to: '/docs/architecture/overview'},
-        {label: 'Playground', to: '/#playground'},
-        {label: 'Contribute', to: '/docs/contributing/setup'},
-        {label: 'Security', to: '/docs/architecture/security'},
-        {label: 'PyPI', href: 'https://pypi.org/project/readie'},
-        {label: 'GitHub', href: repoUrl},
+        {
+          title: 'Documentation',
+          items: [
+            {label: 'Quickstart', to: '/docs/getting-started/quickstart'},
+            {label: 'Guides', to: '/docs/guides/http-execution'},
+            {label: 'Concepts', to: '/docs/concepts/cold-starts-and-restore'},
+            {label: 'Architecture', to: '/docs/architecture/overview'},
+          ],
+        },
+        {
+          title: 'Service',
+          items: [
+            {label: 'Statistics', to: '/stats'},
+            {label: 'Playground', to: '/#playground'},
+            {label: 'PyPI', href: 'https://pypi.org/project/readie'},
+          ],
+        },
+        {
+          title: 'Community',
+          items: [
+            {label: 'GitHub', href: repoUrl},
+            {label: 'Contribute', to: '/docs/contributing/setup'},
+          ],
+        },
+        {
+          title: 'Trust',
+          items: [
+            {label: 'Security', to: '/docs/architecture/security'},
+            {label: 'Privacy', to: '/privacy'},
+            {label: 'License', href: `${repoUrl}/blob/main/LICENSE`},
+          ],
+        },
       ],
-      copyright: `Copyright © ${new Date().getFullYear()} The Readie authors. Apache-2.0 licensed.`,
+      // The footer keeps the line break, so the license sits on its own line.
+      copyright: `Copyright © ${new Date().getFullYear()} The Readie authors.\nApache-2.0 licensed.`,
     },
     mermaid: {
       theme: {light: 'neutral', dark: 'dark'},

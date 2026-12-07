@@ -7,8 +7,9 @@ import signal
 import sys
 
 import structlog
+from opentelemetry import trace
 
-from readie_router import logging as log_config
+from readie_router import instrument, telemetry
 from readie_router.app import App
 from readie_router.config import Settings
 
@@ -16,24 +17,28 @@ from readie_router.config import Settings
 async def _serve() -> None:
     """Build the router and run it until a signal arrives."""
     settings = Settings()
-    log_config.configure(level=settings.log_level, fmt=settings.log_format)
+    instrument.configure_logging(level=settings.log_level, fmt=settings.log_format)
+    tracer = telemetry.create_tracer_provider(telemetry.get_tracing_config())
+    trace.set_tracer_provider(tracer)
+    try:
+        log = structlog.get_logger("main")
+        log.info(
+            "starting router",
+            listen=settings.listen_addr,
+            advertised=settings.advertised_addr,
+        )
 
-    log = structlog.get_logger("main")
-    log.info(
-        "starting router",
-        listen=settings.listen_addr,
-        advertised=settings.advertised_addr,
-    )
+        stop = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        # Without these the 5-second graceful stop never ran: `docker stop` sends
+        # SIGTERM, Python's default handler is nothing for SIGTERM under asyncio,
+        # and the container was SIGKILLed after the grace period instead.
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            loop.add_signal_handler(sig, stop.set)
 
-    stop = asyncio.Event()
-    loop = asyncio.get_running_loop()
-    # Without these the 5-second graceful stop never ran: `docker stop` sends
-    # SIGTERM, Python's default handler is nothing for SIGTERM under asyncio,
-    # and the container was SIGKILLed after the grace period instead.
-    for sig in (signal.SIGINT, signal.SIGTERM):
-        loop.add_signal_handler(sig, stop.set)
-
-    await App(settings).run(stop)
+        await App(settings).run(stop)
+    finally:
+        telemetry.shutdown_tracer(tracer)
 
 
 def main() -> int:

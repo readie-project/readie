@@ -76,11 +76,16 @@ it with its own chain. The local configuration does not use it.
 | Hostname | Serves |
 | -------- | ------ |
 | `api.readie.org` | The gRPC router, `/healthz`, and `/playground/` |
-| `run.readie.org` | Only `POST /` (the execution endpoint) and `/healthz`. Every other path returns 404, and the router is not reachable |
+| `run.readie.org` | Only `POST /` (the execution endpoint), `/mcp` (the MCP server), `GET /stats` (usage statistics) and `/healthz`. Every other path returns 404, and the router is not reachable |
 
 `run.readie.org` forwards the root path to the `/run` route of the playground service, with the
 same rate limit, body cap and streaming settings as `/playground/`. The docs site uses it
 as its `PLAYGROUND_URL`.
+
+`run.readie.org` also forwards `/mcp` to the playground's MCP route, with the same rate-limit
+zone. Its read timeout is one hour, because a tool call sends its whole response when the
+execution ends. Its body cap is 64 KiB, which leaves room for the JSON-RPC message around
+the largest code that the service accepts.
 
 ## Playground route
 
@@ -90,8 +95,19 @@ that the client uses by default, like any other client. See
 [`playground/README.md`](../playground/README.md) and the
 [HTTP execution guide](../docs/docs/guides/http-execution.md). `/playground/run` is limited per client
 address by NGINX (`limit_req`, a looser backstop to the service's own limit), with a body-size
-cap and streaming proxy settings.
+cap and streaming proxy settings. `/playground/mcp` has its own location in both
+configurations, with the settings of `run.readie.org/mcp`, because the general
+`/playground/` location has a read timeout of two minutes.
 The retired `/eval/run` route is no longer registered by the service.
+
+## Stats route
+
+`run.readie.org` forwards `GET /stats` to the playground's `/stats` route, which returns
+the usage statistics on the docs site's stats page, and rejects other methods with `405`. The route has its own rate-limit zone, `stats`, of 30 requests a minute per client
+address with a burst of 10, separate from the playground's zone, because it runs no code and
+the service caches its result. Behind the router hostname, and in the local configuration, the
+same route is `/playground/stats`, through the general `/playground/` location. The docs site
+finds it next to its `PLAYGROUND_URL`. See [`playground/README.md`](../playground/README.md#stats).
 
 ## Health route
 
@@ -104,6 +120,15 @@ code (see `docs/src/hooks/useServiceStatus.ts`). The probe address comes from th
 `PLAYGROUND_URL` build setting.
 Because the route answers from NGINX, it reports that the proxy is reachable, not that the
 router or the workers are healthy.
+
+## Client-report route
+
+Both configurations give `/ProxyService/SubmitClientReport` an exact gRPC
+location with a 2 KiB body limit, five-second read/send timeouts, and a separate
+per-IP limit of 20 requests/second with burst 40 to limit abuse. Excess requests receive HTTP 429. The router additionally checks
+a per-execution capability, authentication when configured, and a 1 KiB decoded
+report limit. Execution streaming retains its existing limits. The collector is
+not exposed through this route.
 
 ## Local development
 

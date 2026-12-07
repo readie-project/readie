@@ -194,7 +194,9 @@ jobs:
       - uses: docker/setup-buildx-action@v3
 
       - name: Build the router image
-        run: docker compose build router
+        run: |
+          env -u GRAFANA_OTLP_ENDPOINT -u GRAFANA_OTLP_AUTH \
+            docker compose --env-file /dev/null -f docker-compose.yml build router
 
       # The worker image is built here in full. It carries no rootfs -- that
       # arrives through readie-worker-base -- so with BASE_IMAGE pointed at a stub
@@ -228,12 +230,43 @@ jobs:
       # gVisor is amd64-only and works by intercepting syscalls, so capturing a
       # checkpoint or executing a function needs a real amd64 host regardless of
       # disk. `make generation` is not run anywhere in CI.
-      - name: Confirm the compose file mounts the checkpoints
+      #
+      # The checks below read one render of the base file. Rendering fails if the
+      # file needs a variable CI does not set, such as a Grafana credential, so
+      # unset every input that could change the result and ignore any .env.
+      - name: Render the default Compose model without credentials
+        shell: bash
         run: |
-          docker compose config | python3 -c "
-          import sys, yaml
-          worker = yaml.safe_load(sys.stdin)['services']['worker']
-          mounts = {v['target']: v for v in worker.get('volumes', [])}
+          unset GRAFANA_OTLP_ENDPOINT GRAFANA_OTLP_AUTH
+          unset COMPOSE_FILE COMPOSE_PROFILES COMPOSE_ENV_FILES COMPOSE_DISABLE_ENV_FILE
+          unset OTEL_TRACES_EXPORTER OTEL_SDK_DISABLED OTEL_EXPORTER_OTLP_ENDPOINT \
+            OTEL_EXPORTER_OTLP_TRACES_ENDPOINT OTEL_EXPORTER_OTLP_PROTOCOL \
+            OTEL_EXPORTER_OTLP_TRACES_PROTOCOL OTEL_TRACES_SAMPLER \
+            OTEL_TRACES_SAMPLER_ARG READIE_TRACE_SAMPLE_RATIO
+          docker compose --env-file /dev/null -f docker-compose.yml --profile gpu \
+            config --format json > "$RUNNER_TEMP/compose.json"
+
+      - name: Confirm trace export is off by default
+        shell: bash
+        run: |
+          python3 - "$RUNNER_TEMP/compose.json" <<'PY'
+          import json, sys
+          services = json.load(open(sys.argv[1]))['services']
+          assert 'telemetry-agent' not in services, 'default stack must not run a collector'
+          for name in ('router', 'worker', 'worker-gpu'):
+              env = services[name]['environment']
+              assert env.get('OTEL_TRACES_EXPORTER') == 'none', name
+              assert 'OTEL_EXPORTER_OTLP_ENDPOINT' not in env, name
+          print('trace export is disabled by default, including the GPU worker')
+          PY
+
+      - name: Confirm the compose file mounts the checkpoints
+        shell: bash
+        run: |
+          python3 - "$RUNNER_TEMP/compose.json" <<'PY'
+          import json, sys
+          services = json.load(open(sys.argv[1]))['services']
+          mounts = {v['target']: v for v in services['worker'].get('volumes', [])}
           expected = {'/shared', '/var/lib/readie/checkpoints', '/var/lib/readie/manifest.json'}
           assert set(mounts) == expected, f'unexpected worker volumes: {sorted(mounts)}'
           # A missing generation must fail 'up', not leave Docker to create the path.
@@ -241,7 +274,7 @@ jobs:
           for target in expected - {'/shared'}:
               assert not mounts[target]['bind'].get('create_host_path'), target
           print('worker mounts /shared and the checkpoints; the rootfs is in the image')
-          "
+          PY
 
   system:
     name: system tests (Linux/amd64)

@@ -19,13 +19,21 @@ sequenceDiagram
     N->>R: same stream
     R->>R: wait for session turn, place call
     R->>W: header, then payload chunks
-    W->>W: get container, report busy, install packages
-    W->>E: framed request over unix socket
+    W->>W: get container, report busy
+    W->>E: connect over unix socket
+    W->>W: install requested packages in sandbox
+    W->>E: framed request
     E->>E: run function
-    E-->>W: framed result envelope
+    E-->>W: framed result envelope, then telemetry trailer
     W-->>R: payload chunks
     R-->>C: payload chunks
-    C->>C: unpickle envelope, return value or raise
+    W-->>R: finish execution stream
+    par Client completion
+        R-->>C: finish execution stream
+        C->>C: unpickle envelope, return value or raise
+    and Worker finalization
+        W->>W: release container, optionally collect telemetry
+    end
 ```
 
 ## 1. Client packs the call
@@ -43,7 +51,7 @@ Blocking calls use a blocking channel, and `.aio()` calls use an async channel. 
 
 ## 2. nginx forwards the stream
 
-nginx passes the HTTP/2 stream to `router:50051`. It adds no logic. Its read and send timeouts are one hour.
+NGINX passes execution HTTP/2 streams to `router:50051`. The separate completion-report RPC has tighter body, rate, and timeout limits than execution.
 
 ## 3. Router places the call
 
@@ -90,11 +98,34 @@ Errors from the router (no capacity, session busy, session expired, deadline) ar
 
 ## Output and logs
 
-The executor captures the stdout and stderr of the function and returns them inside the result envelope. After the call finishes, the client prints them to stderr, unless `stream_logs` is off. They are not shown line by line while the function runs. The wire format defines a separate `logs` message type for that purpose, but the worker does not currently send one.
+The executor captures the stdout and stderr of the function and returns them inside the result envelope. After the call finishes, the client prints them to stderr, unless `stream_logs` is off. They are not shown line by line while the function runs. The worker uses separate `logs` messages to stream package installation output.
 
 ## 8. Cleanup
 
-After the response, the worker releases the container in the background. If the call had a session and succeeded, the container stays running and is marked ready for the next call. Otherwise, the worker destroys the container. In both cases, the router closes its lease on the call.
+After the result is relayed, the worker releases the container. If the call had a session and succeeded, the container stays running and is marked ready for the next call. Otherwise, the worker destroys the container. For recorded, sampled attempts, the worker then waits for its server-side gRPC end notification, reads the executor's second response message, a bounded JSON timing trailer, and reconstructs executor spans in the background. With tracing disabled or the attempt unsampled, it skips collector admission and trailer reading. This collection never delays completion of the current client RPC or reuse of the container. The worker closes the executor socket when collection ends. In both cases, the router closes its lease on the call.
+
+## Executor telemetry
+
+The executor records fixed phases for request reception, call decoding, DNS setup,
+invocation, serialization, and result transmission. The worker installs packages
+before sending the request, outside the executor's timings. The worker reconstructs an `executor execution` span and phase children under the
+ended worker attempt, using the reported wall-clock anchor and monotonic offsets.
+Spans carry `readie.telemetry.source=executor_report` and contain no user payload,
+output, package specifications, or exception text. The executor does not connect
+to the collector.
+
+The trailer has fixed size, phase and read-deadline limits, listed in the executor protocol page.
+Collection saturation or invalid, absent, or stalled telemetry drops observations
+without changing the result or triggering a retry. An immediate call reusing the
+same container waits only for the release of the previous call, not for
+telemetry collection. See [Executor protocol](/docs/architecture/executor-protocol#telemetry-trailer)
+for the schema and validation rules.
+
+## Client completion reports
+
+For an opted-in, sampled call, the router can issue a per-execution token in initial response metadata. The client uses it to submit timings and an outcome through `SubmitClientReport` in the background. The router represents the first accepted report as a synthetic `client.reported_e2e` child of the execution root, even if the root has already ended.
+
+See [Completion reports](/docs/guides/sdk#completion-reports) for what the client measures and [Client telemetry](/docs/architecture/security-model#client-telemetry) for authorization, validation and retry semantics.
 
 ## Failure modes
 

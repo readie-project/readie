@@ -46,7 +46,7 @@ The service requires a token, and the call did not carry a valid one. Set `READI
 
 Message: `SessionExpiredError: NOT_FOUND from <host:port>: the session has expired`
 
-The sandbox of the session was removed, usually because it was idle for too long (about five minutes by default). Open a new session and do not reuse the old `Session` object.
+The sandbox of the session was removed, usually because it was idle for too long (about two minutes by default). Open a new session and do not reuse the old `Session` object.
 
 A related message is `the session is busy`, raised as `ResourceExhaustedError`. A session handles one call at a time. A second call waits for its turn (about a minute by default) and then fails. See [Sessions and errors](/docs/getting-started/sessions-and-errors).
 
@@ -82,6 +82,12 @@ Entries that are not valid requirement strings are rejected on the local machine
 ## Timeouts
 
 The message `RemoteTimeoutError: DEADLINE_EXCEEDED from ...: the execution timed out` means the call exceeded a deadline. For a long call, pass a longer `timeout`. See [Tune your calls](/docs/guides/configure#set-timeouts-for-long-calls).
+
+## Missing completion reports
+
+Use `client_reports=True` with a built-in transport. Cancellation, queue overflow, an upload failure or a service without report support can leave a call unreported. If reports are consistently missing, check that the client clock is synchronized with the service, because the service rejects reports with inconsistent timestamps. Report rejection does not change the execution result.
+
+Close the client to give pending uploads time to finish; use `await client.aclose()` in async code. Closing permits a bounded drain, not guaranteed delivery. See [Completion reports](/docs/guides/sdk#completion-reports).
 
 ## Get help
 

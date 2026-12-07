@@ -56,7 +56,7 @@ the host kernel. The worker adds the following controls:
   `SANDBOX_NETWORK` straight through to `runsc --network` and defaults to
   `sandbox` when the variable is unset. A deployment therefore gets real, routed
   network access by default, because installing packages at request time (`uv pip
-  install` reaching PyPI) is the common case this project is built around. Set
+install` reaching PyPI) is the common case this project is built around. Set
   `SANDBOX_NETWORK=none` explicitly for the strict, network-isolated posture;
   `none` is a deliberate opt-out and not the default. In every mode, packages
   installed at request time carry the supply-chain risk of an unpinned or
@@ -117,6 +117,75 @@ authentication. Run the router-to-worker mesh on a private network, and do not
 expose the worker's port. Do not expose the router's port to anyone you would not
 give a shell to.
 
+### Telemetry export
+
+The base Compose stack disables trace export by default and requires no Grafana
+credentials. The [observability overlay](docs/docs/contributing/view-traces.md)
+configures only the router and CPU/GPU workers to send traces by plaintext
+OTLP/gRPC to `telemetry-agent:4317` on the private container network.
+The collector has no published host port. It owns batching, backend routing, and
+Grafana authentication through collector-only `GRAFANA_OTLP_ENDPOINT` and
+`GRAFANA_OTLP_AUTH`. Do not forward these credentials or the service telemetry
+environment into executor sandboxes.
+
+The playground's `/stats` route reads span metrics back from Grafana with its own
+credentials, `PLAYGROUND_STATS_*`, which are separate from the collector's. Give it a
+token with the `metrics:read` scope only. Span metrics are aggregates by service, span
+name and status, with no request or session identifiers, whereas traces carry both, and
+a session identifier is enough to submit code to that session. A token that can read
+traces must not be given to the playground, which handles visitor input.
+
+For a collector outside this trusted network, configure its TLS listener and
+use an `https://` exporter endpoint with CA and optional client certificates.
+Exporter TLS is separate from inbound service RPC security. See
+[Configure tracing](https://readie.org/docs/contributing/configure-services#configure-tracing).
+Disabling client completion reports does not disable server tracing; server
+operators control sampling and SDK/exporter disabling independently.
+
+### Executor telemetry
+
+The executor has no collector connection or OpenTelemetry dependency. After its
+result, it writes a bounded JSON trailer over the existing Unix socket. The
+worker waits for its local gRPC end notification before collecting it and reconstructs sampled spans with
+`readie.telemetry.source=executor_report` under a worker-selected trace context.
+The worker never unpickles the result or accepts executor-selected trace IDs.
+
+The [telemetry trailer contract](docs/docs/architecture/executor-protocol.md#telemetry-trailer)
+bounds size, phases, socket time and concurrent readers. Validation checks required
+fields, integer bounds, intervals, clock placement, and allowlisted categories.
+No arguments, results, output, package specifications, or exception text enter
+spans or telemetry diagnostics. Missing, invalid, or dropped telemetry does not
+change the completed execution result or trigger a retry.
+
+User code shares the executor process, so timings remain untrusted assertions.
+Do not use them for billing or authoritative availability data. Crashes and
+incomplete results can lose all executor observations.
+
+### Client telemetry
+
+The collector remains private. Opted-in clients submit bounded completion reports
+to `ProxyService/SubmitClientReport` on the router. The RPC follows the same
+bearer authentication policy as execution and additionally requires an opaque,
+256-bit per-execution capability delivered in initial metadata. Capabilities
+bind reports to server-held trace context, not client-chosen request or span IDs.
+The router ignores incoming public trace context, sampling flags, and baggage;
+router-to-worker propagation remains enabled.
+
+Capabilities and idempotency records are bounded and process-local. Expiry,
+restarts, rate limits, and queue overflow can lose reports. Identical retries do
+not emit additional spans; conflicting submissions are rejected. NGINX applies
+separate body and per-IP rate limits, and the router validates a decoded report
+of at most 1 KiB. These controls do not provide tenant quotas or durable delivery.
+Never log report bodies or capabilities.
+
+The router checks the start against grant issuance and both the reported and
+monotonic-derived ends against receipt. See the [validation window](router/README.md#client-completion-reports).
+Reports include timestamps, monotonic duration, outcome, and allowlisted error
+categories, not exception messages, types, tracebacks, arguments, or results.
+Synthetic child spans carry `readie.telemetry.source=client_report`. A capability
+proves authorization to report for an execution, not the truth of a report.
+Do not use these observations for billing or authoritative availability data.
+
 ### The playground service
 
 The docs playground (`playground/`) accepts visitor code over HTTPS, builds a
@@ -129,15 +198,18 @@ visitor-derived input, so it is contained:
   dropped, no-new-privileges, a read-only root filesystem, a small `noexec` tmpfs, and
   pid and memory limits.
 - nginx is the only published container. It forwards `/playground/` to the service, and
-  on `run.readie.org` forwards the root path to its `/run` route. That hostname serves nothing else, so it
-  cannot reach the router. The
+  on `run.readie.org` forwards the root path to its `/run` route, `/mcp` to its MCP
+  route and `/stats` to its usage statistics. That hostname serves nothing else, so it
+  cannot reach the router. `/stats` runs no code and returns aggregate counts and
+  latencies from a cache, with its own nginx rate limit. The
   service calls the Readie server that the client uses by default, over TLS, through that
   server's nginx like any other client. It sits on the normal compose network and has
   outbound network access, so a compromise could reach other hosts.
 - It holds a Readie token that only the playground uses, so a compromise exposes a
   token with no other use. Run the playground against a dedicated Readie server with
   `SANDBOX_NETWORK=none` on its workers where possible.
-- The public `/playground/run` and `run.readie.org` routes are rate limited per client address, by nginx
+- The public `/playground/run`, `/playground/mcp`, `run.readie.org` and `run.readie.org/mcp`
+  routes are rate limited per client address, by nginx
   (`limit_req`, a looser backstop) and by the service (429 past the limit). It adds
   no fixed execution memory budget or application concurrency cap. NGINX retains
   its body-size cap and proxy timeout; the service retains code-size, output and
@@ -155,9 +227,14 @@ visitor-derived input, so it is contained:
   Anyone who knows a session identifier can submit code to its interpreter. Do not
   use sessions to separate mutually untrusted callers or put secrets in shared
   sessions. The public SSE route cancels its backend tasks when the stream closes.
-- `/run` is the only execution route. The former `/eval/run` route is removed,
-  along with its special proxy rule and larger code-size setting. The docs
-  frontend performs comparisons with two independent `/run` requests.
+- `/run` and the MCP tool `run_python` at `/mcp` are the only execution routes. Both pass
+  the same admission checks and share one rate limiter, so the MCP route accepts no
+  request that `/run` refuses. The MCP route is anonymous, as `/run` is: any agent can
+  connect to it, and the code that an agent sends runs with the service's Readie
+  credentials. Listing tools and creating session identifiers run no code and are not
+  rate limited by the service. The former `/eval/run`
+  route is removed, along with its special proxy rule and larger code-size setting. The
+  docs frontend performs comparisons with two independent `/run` requests.
 
 ## Non-vulnerabilities
 

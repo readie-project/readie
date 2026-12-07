@@ -1,0 +1,411 @@
+/* The stats page. Sections, bands, widths and section headings come from the landing page
+   (index.module.css) through composes, so the two pages cannot drift apart. The charts use only
+   the brand accent for marks and the ink tokens for text, so both color modes follow the theme. */
+
+/* ------------------------------------------------------------ Sections */
+
+.section {
+  composes: section from './index.module.css';
+}
+
+.header {
+  padding-top: 4rem;
+  padding-bottom: 0;
+}
+
+.header h1 {
+  font-size: clamp(2rem, 4vw, 2.6rem);
+  margin-bottom: 0.75rem;
+}
+
+.band {
+  composes: band from './index.module.css';
+}
+
+.wide {
+  composes: wide from './index.module.css';
+}
+
+.lead {
+  margin: 0;
+  font-size: 1.05rem;
+  color: var(--rd-ink-2);
+  text-wrap: pretty;
+}
+
+.status {
+  margin-top: 1.25rem;
+}
+
+.sectionText {
+  margin: 0 0 1.75rem;
+  color: var(--rd-ink-2);
+}
+
+.updated {
+  margin: 0 0 1rem;
+  font-size: 0.9rem;
+  color: var(--rd-ink-2);
+}
+
+.empty {
+  margin: 0;
+  padding: 2rem 0;
+  color: var(--rd-ink-2);
+}
+
+/* ------------------------------------------------------------ Tiles */
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+/* Each tile spans three rows of the shared grid (label, value, note), so a label that wraps
+   moves the values of the whole row down together and they stay level. */
+.tile {
+  display: grid;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+  align-content: start;
+  row-gap: 0.25rem;
+  padding: 1.25rem 1.5rem;
+  background: var(--rd-bg);
+  box-shadow: inset 0 0 0 1px var(--rd-ring);
+  border-radius: 16px;
+}
+
+/* A short label sits on the value, next to a neighbor's label that wraps. */
+.tileLabel {
+  align-self: end;
+  font-size: 0.9rem;
+  color: var(--rd-ink-2);
+}
+
+.tileValue {
+  font-size: 2rem;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--rd-ink);
+}
+
+.tileMissing {
+  font-size: 1.25rem;
+  line-height: 1.92;
+  color: var(--rd-ink-2);
+}
+
+.tileNote {
+  font-size: 0.8rem;
+  color: var(--rd-ink-2);
+}
+
+/* ------------------------------------------------------------ Requests per hour */
+
+.figure {
+  margin: 0;
+  padding: 1.5rem 1.5rem 1rem;
+  background: var(--rd-bg);
+  box-shadow: inset 0 0 0 1px var(--rd-ring);
+  border-radius: 16px;
+}
+
+/* The gridlines and the columns share one box; the left padding holds the tick labels. */
+.columns {
+  position: relative;
+  height: 14rem;
+  padding-left: 3rem;
+}
+
+.grid {
+  position: absolute;
+  inset: 0 0 0 3rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.gridLine {
+  position: relative;
+  height: 0;
+  border-top: 1px solid var(--rd-line);
+}
+
+.gridLabel {
+  position: absolute;
+  right: calc(100% + 0.5rem);
+  top: -0.6rem;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--rd-ink-2);
+  white-space: nowrap;
+}
+
+.plot {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 100%;
+}
+
+/* A slot is the whole height of its hour, so the hover target is larger than the column. */
+.slot {
+  flex: 1 1 0;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  height: 100%;
+  cursor: default;
+}
+
+.column {
+  width: 100%;
+  max-width: 24px;
+  border-radius: 4px 4px 0 0;
+  background: var(--rd-accent);
+}
+
+.columnActive {
+  background: var(--rd-accent-strong);
+}
+
+.tooltip {
+  position: absolute;
+  bottom: calc(100% + 0.25rem);
+  transform: translateX(-50%);
+  display: grid;
+  gap: 0.1rem;
+  padding: 0.4rem 0.65rem;
+  border-radius: 8px;
+  background: var(--rd-surface);
+  box-shadow: 0 8px 20px -8px rgba(0, 0, 0, 0.25), 0 0 0 1px var(--rd-ring);
+  font-size: 0.8rem;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* Near the edges the tooltip opens inward, so it never leaves the chart. */
+.tooltipStart {
+  transform: translateX(-12px);
+}
+
+.tooltipEnd {
+  transform: translateX(calc(-100% + 12px));
+}
+
+.tooltipTime {
+  color: var(--rd-ink-2);
+}
+
+.tooltipValue {
+  font-weight: 600;
+  color: var(--rd-ink);
+}
+
+.xAxis {
+  display: flex;
+  justify-content: space-between;
+  margin: 0.5rem 0 0 3rem;
+  font-size: 0.75rem;
+  color: var(--rd-ink-2);
+}
+
+.table {
+  margin-top: 1rem;
+  font-size: 0.9rem;
+}
+
+.table summary {
+  cursor: pointer;
+  color: var(--rd-accent);
+}
+
+.table table {
+  margin: 0.75rem 0 0;
+  display: table;
+  width: 100%;
+  max-width: 24rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ------------------------------------------------------------ Latency */
+
+.panels {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+/* Like the tiles, each panel spans three rows of the shared grid (title, text, bars), so a longer
+   description moves both panels' bars down together and they stay level. */
+.panel {
+  display: grid;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+  row-gap: 0;
+  padding: 1.5rem;
+  background: var(--rd-bg);
+  box-shadow: inset 0 0 0 1px var(--rd-ring);
+  border-radius: 16px;
+}
+
+.panelTitle {
+  margin: 0 0 0.35rem;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.panelText {
+  margin: 0 0 1.25rem;
+  font-size: 0.9rem;
+  color: var(--rd-ink-2);
+}
+
+.bars {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.barRow {
+  display: grid;
+  grid-template-columns: 8.5rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.barLabel {
+  font-size: 0.85rem;
+  color: var(--rd-ink);
+}
+
+/* The bar starts at the track's left edge, the shared zero, with the value just past its end. */
+.barTrack {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 1.5rem;
+  border-left: 1px solid var(--rd-line);
+}
+
+.bar {
+  flex: none;
+  height: 0.9rem;
+  min-width: 2px;
+  border-radius: 0 4px 4px 0;
+  background: var(--rd-accent);
+}
+
+.barValue {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--rd-ink);
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------ Loading and unavailable */
+
+/* After the playground's down notice (components/Playground/styles.module.css). */
+.notice {
+  display: flex;
+  min-height: 18rem;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  text-align: center;
+  border-radius: 16px;
+  background: var(--rd-stage-card);
+  box-shadow: 0 0 0 1px var(--rd-stage-edge);
+}
+
+.badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 3.25rem;
+  height: 3.25rem;
+  margin-bottom: 1rem;
+  border-radius: 50%;
+  font-weight: 700;
+  font-size: 1.25rem;
+  color: var(--ifm-color-primary);
+  background: var(--rd-accent-tint);
+}
+
+.badgeLoading {
+  color: var(--ifm-color-emphasis-600);
+  background: var(--rd-sunken);
+}
+
+.spinner {
+  width: 1.4rem;
+  height: 1.4rem;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 3s;
+  }
+}
+
+.noticeTitle {
+  margin: 0 0 0.5rem;
+  font-size: 1.125rem;
+  font-weight: 600;
+  color: var(--rd-ink);
+}
+
+.noticeText {
+  max-width: 28rem;
+  margin: 0;
+  color: var(--rd-stage-text);
+}
+
+/* -------------------------------------------------------------- Narrow */
+
+@media (max-width: 996px) {
+  .tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .panels {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  .tiles {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .figure,
+  .panel {
+    padding: 1.25rem 1rem;
+  }
+
+  .columns {
+    height: 11rem;
+  }
+
+  .barRow {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.25rem;
+  }
+}

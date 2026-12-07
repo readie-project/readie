@@ -124,12 +124,16 @@ func TestRun_AFailedInstallHangsUpOnTheExecutor(t *testing.T) {
 	h := newHarness(t, execution.RunnerConfig{}, func(h *harness) {
 		h.containers.execResult = sandbox.ExecResult{ExitCode: 1, Output: []byte("error\n")}
 	})
+	req := withPackages("no-such-package")
+	responseDone := make(chan struct{})
+	defer close(responseDone)
+	req.ResponseDone = responseDone
 
-	_, err := h.runner.Run(context.Background(), withPackages("no-such-package"), &chunkSource{}, h.sink)
+	_, err := h.runner.Run(context.Background(), req, &chunkSource{}, h.sink)
 
 	require.ErrorIs(t, err, execution.ErrPackageInstall)
 	require.Eventually(t, func() bool { return h.dialer.HungUp() == 1 }, 2*time.Second, 5*time.Millisecond,
-		"the connection to the executor was closed without a request")
+		"with no executor result, the connection closes without waiting for gRPC completion")
 }
 
 func TestRun_AnIdleConnectionWaitsOutALongInstall(t *testing.T) {

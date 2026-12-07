@@ -172,6 +172,22 @@ The following choices can look like gaps. Each is deliberate and in force. The s
 - Decision: The sandbox path targets amd64 only, and the filesystem image is published for amd64 only.
 - Consequences: The sandbox path cannot run on Apple Silicon or in ordinary CI. A passing CI run does not show that the sandbox path works.
 
+## 9. Completion reports create synthetic child spans
+
+- Status: Accepted
+
+### Context
+
+Client-observed latency includes serialization and result decoding, which the router cannot measure. Exposing the collector to clients would let them submit arbitrary telemetry.
+
+### Decision
+
+Accept a capability-bound report on the existing router listener and represent it as a synthetic child of the execution root. The router retains control of trace identity and sampling.
+
+### Consequences
+
+Operators can compare client latency with server spans without treating client timestamps as trusted measurements. Process-local grants keep the implementation small but sacrifice report delivery across restarts and replicas. See the [report flow](/docs/architecture/request-lifecycle#client-completion-reports) and [trust model](/docs/architecture/security-model#client-telemetry).
+
 ## See also
 
 - [Security model](/docs/architecture/security-model)

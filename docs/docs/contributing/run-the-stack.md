@@ -4,7 +4,7 @@ sidebar_position: 7
 description: Start the NGINX proxy, router, and worker on one machine with Docker Compose and verify that they are healthy.
 ---
 
-Use this procedure to start a full Readie stack on one machine: an NGINX proxy, the router, and one worker. The stack runs under Docker Compose, and `make run-local` wraps the commands.
+Use this procedure to start a full Readie stack on one machine: an NGINX proxy, the router, and one worker. The stack runs under Docker Compose, and `make run-local` wraps the commands. It runs without trace export or Grafana credentials by default. To enable export, see [View traces in Grafana](/docs/contributing/view-traces).
 
 :::warning[Worker requires a gVisor host]
 The worker runs sandboxes with gVisor (`runsc`). gVisor works only on an amd64 Linux host and fails under emulation, so the worker does not run on Apple Silicon. The router and NGINX run anywhere Docker runs.
@@ -28,7 +28,7 @@ Only NGINX is reachable from outside Compose. Clients connect to NGINX, NGINX fo
 ## Prerequisites
 
 - Docker with the Compose plugin.
-- An amd64 Linux host that can run privileged containers. The worker runs with `privileged: true` and relaxed AppArmor and seccomp profiles, because gVisor needs both.
+- An amd64 Linux host that can run privileged containers, with gVisor registered as the Docker runtime named `runsc`. The worker runs with `privileged: true` and relaxed AppArmor and seccomp profiles, because gVisor needs both.
 - The worker base image, `readie-worker-base-cpu:latest`. The image holds the gVisor binary and the root filesystem. The worker image is built `FROM` it, and unlike the router image it cannot be built from a bare checkout.
 - A generation in `pipeline/out/cpu`. The compose file mounts its `checkpoints/` directory and `manifest.json` into the worker, and `docker compose up` stops with "bind source path does not exist" when they are missing.
 
@@ -38,7 +38,7 @@ A generation that captured no checkpoints starts a worker whose every request is
 
 ## Compose variables
 
-Compose reads a `.env` file in the repository root. Copy `.env.example` to `.env` to change the values. These are the only variables the compose file substitutes.
+Compose reads a `.env` file in the repository root for variable substitution. To tune worker settings, copy `.env.example` to `.env` and edit the applicable values below. Compose passes only variables it explicitly maps to a service's environment.
 
 | Variable | Default | Effect |
 | --- | --- | --- |
@@ -135,7 +135,7 @@ To stop the stack, run:
 make shutdown
 ```
 
-The target runs `docker compose down --remove-orphans`. The router and the worker have a 30 second grace period to finish in-flight calls and release their sandboxes before Docker kills them.
+The target runs `docker compose down --remove-orphans`. It also removes the trace collector if you enabled export, because the collector is not in the base Compose file. Compose gives the router 35 seconds before forcing it to exit. That leaves time for the default 25-second request drain, up to 5 seconds of trace flushing when enabled, and final cleanup. Each worker has a separate 30-second grace period to drain calls and release sandboxes.
 
 ## Run the tests without gVisor
 

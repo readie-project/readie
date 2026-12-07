@@ -8,7 +8,7 @@ outputs are all generated from them.
 
 | File | Service | Direction | Purpose |
 | ---- | ------- | --------- | ------- |
-| `proxy.proto` | `ProxyService` | client to router | `RequestExecution` is a bidirectional stream. The client sends an `ExecutionConfig` message first, then the pickled call in chunks. The router streams back the result. |
+| `proxy.proto` | `ProxyService` | client to router | `RequestExecution` is a bidirectional stream. The client sends an `ExecutionConfig` message first, then the pickled call in chunks. The router streams back the result. `SubmitClientReport` accepts a bounded completion report authorized by initial execution metadata. |
 | `execution.proto` | `ExecutionService` | router to worker | `RequestExecution` is a bidirectional stream that carries one call to a chosen worker and container. The request names the checkpoint to restore. |
 | `registry.proto` | `RegistryService` | worker to router | Four unary calls (`PostWorkerStatus`, `PostExecutorStatus`, `PostWorkerUtilization`, `PostExecutorUtilization`) with which workers report status, capacity and load. |
 | `resources.proto` | none | shared | `ResourceKind` and `ResourceBudget`, the memory and GPU memory budgets carried in requests and responses. |
@@ -17,6 +17,19 @@ The generated reference with every message and field is published on the
 documentation site, as the "Protobuf contracts" page. It is produced by
 `make docs-protos` from the comments in these files, so write field comments as
 documentation.
+
+## Client reports
+
+`ExecutionConfig.client_reports` opts in to a capability returned as
+`readie-client-report-token` in initial gRPC metadata. The router generates 32
+random bytes and encodes them as 43 unpadded URL-safe ASCII characters (`A–Z`,
+`a–z`, `0–9`, `-`, `_`). The token is opaque to the client. `SubmitClientReport` sends
+that token with wall-clock start/end, monotonic duration, outcome, and a fixed
+error classification. It carries no user payload or trace identity. The router
+creates a synthetic child of the execution span. Identical retries are
+idempotent until expiry; the empty response acknowledges best-effort acceptance.
+Older routers ignore the opt-in field, so clients skip reporting without a token.
+See [`router/README.md`](../router/README.md) for validation and retention.
 
 ## Rules
 
@@ -77,4 +90,7 @@ After a change, check that:
 
 - `buf.yaml` at the repository root holds the lint and breaking-change rules.
 - The wire protocol between the worker and the executor inside a sandbox is not
-  protobuf. It is a length-prefixed binary framing described in `executor/README.md`.
+  protobuf. It uses length-prefixed messages: a cloudpickled call, followed by a
+  cloudpickled result and a worker-only bounded JSON telemetry trailer. Its
+  contract is documented in `executor/README.md` and the site's executor protocol
+  reference; no protobuf stubs are involved.

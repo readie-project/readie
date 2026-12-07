@@ -1,0 +1,13 @@
+{
+  "metadata_key": "readie-client-report-token",
+  "pattern": "[A-Za-z0-9_-]{43}",
+  "cases": [
+    {"name": "alphanumeric", "token": "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG", "valid": true},
+    {"name": "dash-and-underscore", "token": "abcdefghijklmnopqrstuvwxyz0123456789-ABC_DE", "valid": true},
+    {"name": "short", "token": "abcdefghijklmnopqrstuvwxyz0123456789ABCDEF", "valid": false},
+    {"name": "long", "token": "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGH", "valid": false},
+    {"name": "plus", "token": "abcdefghijklmnopqrstuvwxyz0123456789+ABC_DE", "valid": false},
+    {"name": "slash", "token": "abcdefghijklmnopqrstuvwxyz0123456789-ABC/DE", "valid": false},
+    {"name": "padding", "token": "abcdefghijklmnopqrstuvwxyz0123456789-ABC_D=", "valid": false}
+  ]
+}

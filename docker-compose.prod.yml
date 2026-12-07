@@ -5,3 +5,8 @@ services:
         volumes:
             - ./nginx/nginx.prod.conf:/etc/nginx/nginx.conf:ro
             - ./nginx/certs:/etc/nginx/certs:ro
+    worker:
+        environment:
+            WORKER_MEM_TOTAL: ${READIE_WORKER_MEM_TOTAL:-10Gi}
+            WORKER_MAX_EXECUTORS: ${READIE_WORKER_MAX_EXECUTORS:-10}
+            SANDBOX_IDLE_TTL: ${READIE_SANDBOX_IDLE_TTL:-2m}

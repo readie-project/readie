@@ -25,7 +25,7 @@ binding before dispatch and return a clear error instead.
 
 ## Before you open a pull request
 
-CI runs on pull requests targeting `main`, pushes to `main`, and manual runs. Run the checks locally before opening a pull request. See [Set up your environment](/docs/contributing/setup).
+CI runs on pushes to `main`, on pull requests that target `main`, and on manual runs. Run the checks locally first. See [Set up your environment](/docs/contributing/setup).
 
 ```bash
 make lint type test
@@ -62,13 +62,15 @@ The workflow is `.github/workflows/ci.yml`. It defines these jobs:
 
 | Job | What it does |
 | --- | --- |
-| `python` | Runs four times, once each for `router` (3.13), `pipeline` (3.13), `pkg` (3.12), and `executor` (3.12). Each run does `uv sync --all-groups`, then `make lint`, `make type`, and `make test`. |
+| `python` | Runs once for each Python component: `router` (3.13), `pipeline` (3.13), `pkg` (3.12), `playground` (3.12), and `executor` (3.12). Each run does `uv sync --all-groups`, then `make lint`, `make type`, and `make test`. |
 | `worker` | In `worker/`: `go build ./...`, `go test -race ./...`, then `golangci-lint` at the version pinned in `worker/Makefile`. |
 | `protos lint` | `buf lint`, `buf format --diff --exit-code`, and on pull requests `buf breaking` against `main`. |
 | `generated stubs are current` | Installs the pinned generators, runs `make protos`, and fails if the working tree changed. |
 | `framing fixture is current` | Regenerates `executor/tests/data/frames.golden.json` and fails if it changed. See [Change the executor protocol](/docs/contributing/changing-executor-protocol). |
-| `images build` | Builds the router and worker images and checks the pipeline Dockerfile. This job is currently switched off. |
+| `images build` | Renders the default Compose configuration without Grafana credentials. Checks that it keeps the worker mounts, omits the collector, and disables trace export on the router and workers, including under the `gpu` profile. Builds the router without Grafana credentials, builds the worker against a stub base, builds the pipeline's Go helper, and checks the pipeline Dockerfile. |
 | `system` | Uses an installed SDK wheel to exercise NGINX, the router, the worker, and the Python executor inside gVisor. |
+
+The Compose check validates configuration without starting containers. CI does not test capturing a checkpoint.
 
 Run the system suite locally on Linux/amd64 with Docker Compose v2, OpenSSL, and Python 3.12.
 
@@ -80,7 +82,9 @@ The system job uses the same runner script. It exercises cold starts and session
 
 A second workflow, `publish.yml`, publishes the `pkg` client to PyPI when a maintainer publishes a GitHub release. The release tag must match the version in `pkg/pyproject.toml`. Before publication, it runs the system suite against the configured TLS deployment with the candidate wheel.
 
-The deployed system workflow runs daily or on demand. It installs the latest published SDK by default and accepts a version for manual runs. Both deployed workflows obtain the endpoint and token from the `system-tests` GitHub environment.
+A third workflow, `system-tests.yml`, runs the deployed system suite daily or on demand. It installs the latest published SDK by default and accepts a version for manual runs. Both deployed workflows obtain the endpoint and token from the `system-tests` GitHub environment.
+
+A fourth workflow, `docs.yml`, runs on changes to `docs/` and `protos/`. It runs `npm run typecheck`, `npm test` and `npm run build` in `docs/`, checks that the generated protobuf reference is current, and deploys the site from `main`.
 
 If a job fails, open its log and run the same command locally. Every command in the table is a `make` target or a one-line command.
 
