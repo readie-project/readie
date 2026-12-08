@@ -202,8 +202,8 @@ The script builds and starts its own stack, runs the tests, and removes the
 stack. Reports and failure logs go to `.build/e2e/`. The same tests run
 against a deployment with `e2e/run-deployed.sh`. CI runs the local suite on
 pull requests and pushes to `main`. `system-tests.yml` runs the deployed suite daily, and
-`publish.yml` runs it before each PyPI release. Both read the endpoint and token
-from the `system-tests` GitHub environment. See [`e2e/README.md`](e2e/README.md)
+`publish.yml` runs it before each PyPI release. Both read the endpoint, and the
+token if one is set, from the `system-tests` GitHub environment. See [`e2e/README.md`](e2e/README.md)
 for the variables, the fixture, and the setup of that environment.
 
 ## What is deliberately not done

@@ -3,7 +3,6 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 : "${READIE_E2E_ENDPOINT:?Set the deployed TLS endpoint as host:port}"
-: "${READIE_AUTH_TOKEN:?Set the deployed endpoint token}"
 reports=${READIE_E2E_REPORTS:-$PWD/.build/e2e}
 mkdir -p "$reports"
 python=${PYTHON:-python3.12}

@@ -12,7 +12,7 @@ Compose. The deployed mode points the same tests at a running deployment.
 
 | File | Purpose |
 | ---- | ------- |
-| `test_system.py` | The tests. They read the endpoint from `READIE_E2E_ENDPOINT` and the token from `READIE_AUTH_TOKEN`. |
+| `test_system.py` | The tests. They read the endpoint from `READIE_E2E_ENDPOINT` and the optional token from `READIE_AUTH_TOKEN`. |
 | `run-local.sh` | Builds the local stack, runs the tests, and removes the stack. `make system-test` runs it. |
 | `run-deployed.sh` | Runs the tests against a deployment. |
 | `compose.yml` | The local stack: NGINX, the router and the worker, in a Compose project with a random name. |
@@ -32,7 +32,8 @@ Compose. The deployed mode points the same tests at a running deployment.
   `RemoteExecutionError` with its type, message, traceback, output, and the
   worker and container IDs.
 - Authentication: a call without a token fails with `PermissionDeniedError`, and
-  the same call with the token succeeds.
+  the same call with the token succeeds. This test runs only when
+  `READIE_AUTH_TOKEN` is set, and is skipped otherwise.
 
 ## The local fixture
 
@@ -77,10 +78,13 @@ Install the SDK version under test and `e2e/requirements.txt` in a Python 3.12
 environment, then run:
 
 ```bash
-READIE_E2E_ENDPOINT=<host>:<port> READIE_AUTH_TOKEN=<token> e2e/run-deployed.sh
+READIE_E2E_ENDPOINT=<host>:<port> e2e/run-deployed.sh
 ```
 
-The endpoint must serve TLS and require a token. Set `READIE_TLS_CA` to a PEM
+The endpoint must serve TLS. If it requires a token, also set
+`READIE_AUTH_TOKEN`, and the authentication test checks that a call without the
+token is rejected. If `READIE_AUTH_TOKEN` is not set, the calls carry no token
+and the authentication test is skipped. Set `READIE_TLS_CA` to a PEM
 bundle if the deployment uses a private certificate authority, and set `PYTHON`
 if the environment's interpreter is not `python3.12`. The script records the
 endpoint and the SDK version in `deployment.txt` in the reports directory.
@@ -94,9 +98,10 @@ endpoint and the SDK version in `deployment.txt` in the reports directory.
 | `system` job in `publish.yml` | Each GitHub release, before the PyPI upload | Release wheel | `system-tests` environment |
 
 The two deployed runs read the endpoint from the `READIE_E2E_ENDPOINT` variable
-and the token from the `READIE_AUTH_TOKEN` secret of the `system-tests` GitHub
-environment. Point them at a trusted deployment that requires a token over TLS,
-and restrict the environment to the default branch and release tags.
+and the optional token from the `READIE_AUTH_TOKEN` secret of the `system-tests`
+GitHub environment. Point them at a trusted deployment that serves TLS, and
+restrict the environment to the default branch and release tags. Set the secret
+only if the deployment requires a token.
 
 ### Publish when the deployment is down
 

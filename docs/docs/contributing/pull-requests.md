@@ -82,7 +82,7 @@ The `system` job runs the same target. Its fixture has a small root filesystem a
 
 A second workflow, `publish.yml`, publishes the `pkg` client to PyPI when a maintainer publishes a GitHub release. The release tag must match the version in `pkg/pyproject.toml`. Before publication, it runs the system suite with the release wheel against the deployment named in the `system-tests` GitHub environment, and a failure blocks the release. A manual run of the workflow on the release tag can skip that step when the deployment is down. See [`e2e/README.md`](https://github.com/readie-project/readie/blob/main/e2e/README.md).
 
-A third workflow, `system-tests.yml`, runs the deployed system suite daily or on demand. It installs the latest published SDK by default and accepts a version for manual runs. Both deployed workflows obtain the endpoint and token from the `system-tests` GitHub environment.
+A third workflow, `system-tests.yml`, runs the deployed system suite daily or on demand. It installs the latest published SDK by default and accepts a version for manual runs. Both deployed workflows obtain the endpoint, and the token if one is set, from the `system-tests` GitHub environment.
 
 A fourth workflow, `docs.yml`, runs on changes to `docs/` and `protos/`. It runs `npm run typecheck`, `npm test` and `npm run build` in `docs/`, checks that the generated protobuf reference is current, and deploys the site from `main`.
 
