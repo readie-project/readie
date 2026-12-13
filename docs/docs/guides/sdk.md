@@ -4,7 +4,7 @@ sidebar_position: 3
 description: Signatures, parameters, and behavior of the readie decorator, Client, Session, Settings, and configure.
 ---
 
-The `readie` package exposes the `@remote` decorator, the `Client` and `Session` classes, and the configuration helpers. All names on this page are importable from the top-level `readie` package. The package requires Python 3.12.
+The `readie` package exposes the `@remote` decorator, the `Client` and `Session` classes, and the configuration helpers. All names on this page are importable from the top-level `readie` package. The package requires Python 3.13.
 
 ## `remote`
 

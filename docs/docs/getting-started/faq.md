@@ -10,13 +10,13 @@ description: Short answers to common questions about using Readie, how it works,
 
 Readie runs a Python function that is decorated with `@remote` on a remote worker, inside a sandbox. The worker restores a saved checkpoint of a Python process that has already imported common libraries, which skips most of the import time at the start of a call. See [Cold starts and restore](/docs/concepts/cold-starts-and-restore).
 
-### Why does Readie require Python 3.12?
+### Why does Readie require Python 3.13?
 
-The function is pickled on the local machine and unpickled by the Python interpreter inside the sandbox. Pickled functions are safe to share only between the same minor Python version, and the sandbox runs Python 3.12. If the local interpreter is not Python 3.12, `readie.Client()` raises `IncompatiblePythonError`, so the failure appears at startup instead of later. See [Install the client](/docs/getting-started/installation).
+The function is pickled on the local machine and unpickled by the Python interpreter inside the sandbox. Pickled functions are safe to share only between the same minor Python version, and the sandbox runs Python 3.13. If the local interpreter is not Python 3.13, `readie.Client()` raises `IncompatiblePythonError`, so the failure appears at startup instead of later. See [Install the client](/docs/getting-started/installation).
 
 ### Can I run code without installing the client?
 
-Yes. Send the Python source code in a JSON body to the HTTP execution endpoint, and the response streams the output back. Any HTTP client can do this, so Python 3.12 and the `readie` package are not required. The request accepts the same options as `@remote`, such as memory, packages, and sessions. See [Run code over HTTP](/docs/guides/http-execution).
+Yes. Send the Python source code in a JSON body to the HTTP execution endpoint, and the response streams the output back. Any HTTP client can do this, so Python 3.13 and the `readie` package are not required. The request accepts the same options as `@remote`, such as memory, packages, and sessions. See [Run code over HTTP](/docs/guides/http-execution).
 
 ### Can I use Readie from Claude or another AI agent?
 
@@ -58,7 +58,7 @@ The call runs as a normal cold start. The function still works but is not faster
 
 ### Does the client work on macOS or Windows?
 
-Yes, if the interpreter is Python 3.12. The function runs remotely in a Linux sandbox, so the operating system and CPU of the local machine do not matter. See [Install the client](/docs/getting-started/installation).
+Yes, if the interpreter is Python 3.13. The function runs remotely in a Linux sandbox, so the operating system and CPU of the local machine do not matter. See [Install the client](/docs/getting-started/installation).
 
 ## Security
 

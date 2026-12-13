@@ -20,10 +20,10 @@ the one thing they share.
 | [`nginx/`](nginx/)       | NGINX       | Client-facing proxy                                                       |
 | [`router/`](router/)     | Python 3.13 | Placement, the cluster registry                                           |
 | [`worker/`](worker/)     | Go          | Sandbox lifecycle, checkpoint/restore, executor I/O                       |
-| [`executor/`](executor/) | Python 3.12 | Runs _inside_ every sandbox; unpickles and calls the function             |
-| [`pkg/`](pkg/)           | Python 3.12 | `readie-client`, the `@remote` SDK (imported and distributed as `readie`) |
+| [`executor/`](executor/) | Python 3.13 | Runs _inside_ every sandbox; unpickles and calls the function             |
+| [`pkg/`](pkg/)           | Python 3.13 | `readie-client`, the `@remote` SDK (imported and distributed as `readie`) |
 | [`pipeline/`](pipeline/) | Python 3.13 | Offline: corpus, package analysis, checkpoint planning, capture           |
-| [`playground/`](playground/) | Python 3.12 | FastAPI service behind the docs playground; runs visitor code under gVisor; calls Readie like any client |
+| [`playground/`](playground/) | Python 3.13 | FastAPI service behind the docs playground; runs visitor code under gVisor; calls Readie like any client |
 
 `protos/` is the single source of truth for protobuf contracts. The executor's
 framed cloudpickle and JSON socket contract is documented in `executor/README.md`.
@@ -192,7 +192,7 @@ filesystem. Rendering Compose checks configuration; it does not start the stack.
 The system suite runs the installed `readie` SDK against a real NGINX proxy,
 router and worker over TLS. It covers a round trip, chunked asynchronous calls,
 session state and isolation, remote exceptions, and authentication. On a
-Linux/amd64 host with Python 3.12, OpenSSL, Docker, and Docker Compose v2, run:
+Linux/amd64 host with Python 3.13, OpenSSL, Docker, and Docker Compose v2, run:
 
 ```bash
 make system-test

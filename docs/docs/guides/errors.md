@@ -19,7 +19,7 @@ These errors indicate invalid configuration or incorrect use of the client.
 
 | Exception | Condition | Action |
 | --- | --- | --- |
-| `IncompatiblePythonError` | A `Client` is created on a Python version other than 3.12. | Use Python 3.12. |
+| `IncompatiblePythonError` | A `Client` is created on a Python version other than 3.13. | Use Python 3.13. |
 | `ConfigurationError` | `Settings` or a budget is invalid: a non-positive `timeout` or `chunk_size`, an unparseable or negative size, or `max_memory` below `memory`. Raised at construction or decoration. | Correct the value. |
 | `InvalidPackageError` | A `packages=` entry is not a valid requirement. Subclass of `ConfigurationError`. | Correct the spelling or version specifier. |
 | `SerializationError` | The call cannot be pickled, or the result cannot be unpickled. | Remove unpicklable objects from the function or its arguments, and confirm that Python and library versions match. |

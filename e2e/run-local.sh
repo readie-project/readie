@@ -53,7 +53,7 @@ mkdir "$E2E_TLS_DIR"
 )
 export READIE_TLS_CA="$work/ca.crt"
 
-"${PYTHON:-python3.12}" -m venv "$work/venv"
+"${PYTHON:-python3.13}" -m venv "$work/venv"
 python="$work/venv/bin/python"
 "$python" -m pip wheel --no-deps --wheel-dir "$work/wheels" ./pkg
 "$python" -m pip install -r e2e/requirements.txt "$work"/wheels/*.whl

@@ -11,7 +11,7 @@ from readie_pipeline.metadata.inventory import Inventory
 
 # ROOTFS_PYTHONPATH as the Dockerfile sets it: where the Kaggle rootfs keeps its
 # packages, and a prefix the sandbox adds to sys.path.
-PYTHONPATH = "/usr/local/lib/python3.12/dist-packages"
+PYTHONPATH = "/usr/local/lib/python3.13/dist-packages"
 ROOTFS = Path("/var/lib/readie/rootfs")
 
 

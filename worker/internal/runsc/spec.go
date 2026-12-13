@@ -28,7 +28,7 @@ const devShmSize = "1024m"
 //
 // /usr/local/bin comes first so that the image's own Python wins over the operating system's.
 // It used to start with /bin, which on a Debian base is /usr/bin, so python3 was the OS's Python
-// (a different version, and one marked externally managed) and not the 3.12 the executor and the
+// (a different version, and one marked externally managed) and not the 3.13 the executor and the
 // checkpoints use. The environment is not part of the sandbox fingerprint, so changing this
 // does not invalidate a checkpoint.
 const defaultPath = "PATH=/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin"

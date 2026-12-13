@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 : "${READIE_E2E_ENDPOINT:?Set the deployed TLS endpoint as host:port}"
 reports=${READIE_E2E_REPORTS:-$PWD/.build/e2e}
 mkdir -p "$reports"
-python=${PYTHON:-python3.12}
+python=${PYTHON:-python3.13}
 sdk_version=$("$python" -c 'from importlib.metadata import version; print(version("readie"))')
 printf 'Endpoint: %s\nSDK version: %s\n' "$READIE_E2E_ENDPOINT" "$sdk_version" \
     | tee "$reports/deployment.txt"

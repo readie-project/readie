@@ -1,7 +1,7 @@
 ---
 title: Install the client
 sidebar_position: 1
-description: Install the readie Python package and verify that it imports on Python 3.12.
+description: Install the readie Python package and verify that it imports on Python 3.13.
 ---
 
 The Readie client is a Python package that sends functions decorated with `@remote` to the hosted Readie service, which runs them and returns the result. Install the client on the machine that runs your program.
@@ -12,18 +12,18 @@ To run Python code on Readie without installing the client, send an HTTP request
 
 ## Prerequisites
 
-- Python 3.12. The client requires this minor version.
+- Python 3.13. The client requires this minor version.
 - A package installer: `pip` or `uv`.
 
-The client requires Python 3.12 because the function is serialized locally with [cloudpickle](/docs/concepts/glossary) and unpickled by the Python interpreter inside the sandbox, which runs Python 3.12. Pickled bytecode is portable only within one minor version of Python.
+The client requires Python 3.13 because the function is serialized locally with [cloudpickle](/docs/concepts/glossary) and unpickled by the Python interpreter inside the sandbox, which runs Python 3.13. Pickled bytecode is portable only within one minor version of Python.
 
 The client checks the interpreter version when it creates a `Client`, which `@remote` does on first use. On any other minor version, the check fails with the following error:
 
 ```text
-readie.errors.IncompatiblePythonError: Readie requires Python 3.12, found Python 3.13
+readie.errors.IncompatiblePythonError: Readie requires Python 3.13, found Python 3.14
 ```
 
-The package metadata also declares `requires-python = "~=3.12.0"`, so `pip` refuses to install the package on other versions.
+The package metadata also declares `requires-python = "~=3.13.0"`, so `pip` refuses to install the package on other versions.
 
 ## Steps
 
@@ -83,7 +83,7 @@ The client does not require a server address. It connects to the hosted Readie s
 
 ### IncompatiblePythonError
 
-The local interpreter is not Python 3.12. Run the program with a Python 3.12 interpreter, for example in an environment created with `uv venv --python 3.12`. See [Troubleshooting](/docs/guides/troubleshooting#python-version-mismatch).
+The local interpreter is not Python 3.13. Run the program with a Python 3.13 interpreter, for example in an environment created with `uv venv --python 3.13`. See [Troubleshooting](/docs/guides/troubleshooting#python-version-mismatch).
 
 ### PermissionDeniedError
 

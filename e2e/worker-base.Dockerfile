@@ -1,7 +1,7 @@
 ARG RUNSC_IMAGE
 FROM ${RUNSC_IMAGE} AS runsc
 
-FROM python:3.12-slim-bookworm AS rootfs
+FROM python:3.13-slim-bookworm AS rootfs
 COPY --from=ghcr.io/astral-sh/uv:0.11.16 /uv /usr/local/bin/uv
 WORKDIR /build
 COPY pyproject.toml uv.lock README.md ./

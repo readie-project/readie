@@ -13,7 +13,7 @@ checkpoints](https://readie.org/docs/architecture/building-checkpoints). For the
 step-by-step procedure, see [Build
 checkpoints](https://readie.org/docs/contributing/build-checkpoints).
 
-The pipeline requires Python 3.12 or later (`requires-python = ">=3.12"` in
+The pipeline requires Python 3.13 or later (`requires-python = ">=3.13"` in
 `pyproject.toml`). CI and `.python-version` use Python 3.13. The Docker image's
 OCI spec generator builds from `worker/go.mod` and uses Go 1.26, matching the
 worker's minimum Go version.
@@ -461,8 +461,8 @@ captured.
 ### A minimal rootfs
 
 By default the rootfs is `ROOTFS_BASE_IMAGE` plus the executor, which suits a
-full base such as Kaggle's. A base that carries no packages (`python:3.12-alpine`,
-`python:3.12-slim`) can instead receive exactly the distributions the plan needs.
+full base such as Kaggle's. A base that carries no packages (`python:3.13-alpine`,
+`python:3.13-slim`) can instead receive exactly the distributions the plan needs.
 `plan` writes them to `rootfs-requirements.txt` beside the plan, one requirement
 per line, for either planner. The list holds each plan import, everything
 that import loads, and the distribution each of those modules belongs to
@@ -481,8 +481,8 @@ contains, so it comes from a host-side `plan --no-spec` run:
 ```sh
 make rootfs-requirements PLAN_DIR=experiments/a/plan
 make generation \
-  ROOTFS_BASE_IMAGE=python:3.12-alpine \
-  ROOTFS_PYTHONPATH=/usr/local/lib/python3.12/site-packages \
+  ROOTFS_BASE_IMAGE=python:3.13-alpine \
+  ROOTFS_PYTHONPATH=/usr/local/lib/python3.13/site-packages \
   ROOTFS_REQUIREMENTS=experiments/a/plan/rootfs-requirements.txt \
   REUSE_PLAN_DIR=experiments/a/plan
 ```

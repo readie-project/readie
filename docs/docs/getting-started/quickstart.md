@@ -12,7 +12,7 @@ To run Python code on Readie without installing the client, send an HTTP request
 
 ## Prerequisites
 
-- Python 3.12 and the `readie` package. See [Install the client](/docs/getting-started/installation).
+- Python 3.13 and the `readie` package. See [Install the client](/docs/getting-started/installation).
 
 ## Step 1: Run a remote function
 
@@ -33,7 +33,7 @@ print(add(1, 2))
 Example output:
 
 ```text
-Python version: 3.12.x (main, ...)
+Python version: 3.13.x (main, ...)
 cloudpickle version: 3.1.x
 Execution completed in 0.4203518s
 3

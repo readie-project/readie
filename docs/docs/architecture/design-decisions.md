@@ -62,17 +62,17 @@ New fields get new numbers. Numbers are never reused or renumbered. `buf breakin
 
 See [Changing protos](/docs/contributing/changing-protos).
 
-## 4. Python 3.12 on the client and executor, checked at runtime
+## 4. Python 3.13 on the client and executor, checked at runtime
 
 - Status: Accepted
 
 ### Context
 
-The client pickles a function on the user's machine, and the executor unpickles it inside the sandbox. Pickled code is only safe to move between interpreters of the same minor Python version. The executor runs on the Python version of the sandbox filesystem, which is 3.12.
+The client pickles a function on the user's machine, and the executor unpickles it inside the sandbox. Pickled code is only safe to move between interpreters of the same minor Python version. The executor runs on the Python version of the sandbox filesystem, which is 3.13.
 
 ### Decision
 
-The client (`pkg`) and the executor require exactly Python 3.12 (`requires-python = "~=3.12.0"`). `readie.Client()` also checks the interpreter when it is created and raises `IncompatiblePythonError` unless the interpreter is 3.12. The router and the pipeline use Python 3.13, because they control their own images.
+The client (`pkg`) and the executor require exactly Python 3.13 (`requires-python = "~=3.13.0"`). `readie.Client()` also checks the interpreter when it is created and raises `IncompatiblePythonError` unless the interpreter is 3.13. The router and the pipeline use Python 3.13, because they control their own images.
 
 ### Consequences
 

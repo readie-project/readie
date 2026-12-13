@@ -18,16 +18,16 @@ Install the following tools.
 | [pre-commit](https://pre-commit.com/) | Runs the fast checks before each commit. |
 | Docker | Builds images and runs the stack. Tests do not require it. |
 
-Python 3.12 and 3.13 do not need a separate installation, because `uv` downloads the interpreter for each component. Each Python component selects its own version:
+Python 3.13 does not need a separate installation, because `uv` downloads the interpreter for each component. Each Python component selects its own version:
 
 | Component | Python | Reason |
 | --- | --- | --- |
-| `pkg/` | 3.12 only (`~=3.12.0`) | Runs in the user's process and must match the sandbox. |
-| `executor/` | 3.12 only (`~=3.12.0`) | Runs inside the sandbox image. |
+| `pkg/` | 3.13 only (`~=3.13.0`) | Runs in the user's process and must match the sandbox. |
+| `executor/` | 3.13 only (`~=3.13.0`) | Runs inside the sandbox image. |
 | `router/` | 3.13 or later | Ships in its own image. |
 | `pipeline/` | 3.13 | Pinned in `.python-version` and used by CI. Runs offline in its own image. |
 
-For the reason `pkg` and `executor` are held at 3.12, see [Conventions](/docs/contributing/conventions).
+For the reason `pkg` and `executor` are held at 3.13, see [Conventions](/docs/contributing/conventions).
 
 ## Steps
 

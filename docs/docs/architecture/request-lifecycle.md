@@ -41,7 +41,7 @@ sequenceDiagram
 When a decorated function is called, the `readie` client (`pkg/`) performs these actions:
 
 - Creates a request ID (`req-` plus a random hex string). If the call uses a [session](/docs/concepts/sessions), the client also sends the session ID. Without a session, the ID is empty and the router does no session bookkeeping for the call.
-- Serializes the function, arguments, and keyword arguments with cloudpickle. For this reason the function must be picklable, and the client Python version must match the sandbox version (3.12).
+- Serializes the function, arguments, and keyword arguments with cloudpickle. For this reason the function must be picklable, and the client Python version must match the sandbox version (3.13).
 - Reads the source of the function to list the top-level modules that it uses. These modules are hints for [checkpoint selection](/docs/concepts/checkpoints).
 - Opens one bidirectional gRPC stream, `ProxyService.RequestExecution`, over TLS by default. If `READIE_AUTH_TOKEN` is set, the client sends it as a bearer token.
 

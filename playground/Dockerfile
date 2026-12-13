@@ -1,6 +1,6 @@
 # Build from the repo root (the readie client is a path dependency):
 #   docker build -f playground/Dockerfile -t readie-playground:latest .
-FROM python:3.12-slim AS builder
+FROM python:3.13-slim AS builder
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
 COPY --from=ghcr.io/astral-sh/uv:0.11.16 /uv /usr/local/bin/uv
 WORKDIR /app
@@ -13,7 +13,7 @@ RUN uv sync --frozen --no-install-project --no-dev
 COPY playground/src ./src
 RUN uv sync --frozen --no-dev
 
-FROM python:3.12-slim
+FROM python:3.13-slim
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app
 COPY --from=builder /app /app

@@ -9,7 +9,7 @@ A trace shows how the router and worker handle a Readie call. The Compose stack 
 ## Prerequisites
 
 - The prerequisites from [Run the stack locally](/docs/contributing/run-the-stack#prerequisites), including an amd64 Linux gVisor host and a matching CPU generation and worker base image.
-- `uv` for the Python 3.12 client example.
+- `uv` for the Python 3.13 client example.
 - Access to a Grafana stack with an OTLP endpoint and a traces data source to enable export and find traces.
 
 ## Enable export
@@ -52,10 +52,10 @@ A trace shows how the router and worker handle a Readie call. The Compose stack 
 
 ## Make a call and find its trace
 
-1. From the repository root, run this Python 3.12 example against local plaintext gRPC. It sends a call through the local NGINX proxy to the router. A health check does not create the execution span.
+1. From the repository root, run this Python 3.13 example against local plaintext gRPC. It sends a call through the local NGINX proxy to the router. A health check does not create the execution span.
 
    ```bash
-   env -u READIE_TLS_CA -u READIE_AUTH_TOKEN uv run --project pkg --locked --python 3.12 python - <<'PY'
+   env -u READIE_TLS_CA -u READIE_AUTH_TOKEN uv run --project pkg --locked --python 3.13 python - <<'PY'
    from readie import Client, Settings, remote
 
    with Client(Settings(router_uri="127.0.0.1:50051", tls=False)) as client:

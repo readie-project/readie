@@ -76,7 +76,7 @@ except readie.RemoteExecutionError as err:
 
 | Exception | Cause |
 | --- | --- |
-| `IncompatiblePythonError` | The local interpreter is not Python 3.12. |
+| `IncompatiblePythonError` | The local interpreter is not Python 3.13. |
 | `ConfigurationError` | Invalid settings or budgets, such as a negative size or a ceiling below the starting value. |
 | `InvalidPackageError` | A `packages=` entry is malformed. |
 | `SerializationError` | A value cannot be pickled, or the result cannot be unpickled. |

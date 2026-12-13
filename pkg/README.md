@@ -8,7 +8,7 @@ in gVisor sandboxes restored from checkpoints. Decorate a function with
 pip install readie
 ```
 
-The client requires Python 3.12. See [Python version](#python-version).
+The client requires Python 3.13. See [Python version](#python-version).
 
 For guides, concepts, and the SDK reference, see the documentation at
 [readie.org](https://readie.org).
@@ -44,8 +44,8 @@ picklable, and its imports must exist in the worker's image or be declared with
 
 The client and the sandbox must run the same Python minor version, because a
 pickled function is portable only within one minor version. The sandbox runs
-Python 3.12, so `readie.Client()` raises `IncompatiblePythonError` unless the
-local interpreter is Python 3.12.
+Python 3.13, so `readie.Client()` raises `IncompatiblePythonError` unless the
+local interpreter is Python 3.13.
 
 ## Authentication
 

@@ -60,7 +60,7 @@ In Claude Code, the `offload` command adds `@remote` to a function in the curren
 /readie:offload resize_images
 ```
 
-Claude Code first checks that the local Python version is 3.12 and that the `readie` package is installed. It then decorates the function. Next, it sets `packages`, `memory`, or `gpu` from what the function does. Finally, it reports the objects that cannot be pickled and the imports of local modules, both of which fail on a remote worker. See [Packages and resources](/docs/getting-started/packages-and-resources) for these limits.
+Claude Code first checks that the local Python version is 3.13 and that the `readie` package is installed. It then decorates the function. Next, it sets `packages`, `memory`, or `gpu` from what the function does. Finally, it reports the objects that cannot be pickled and the imports of local modules, both of which fail on a remote worker. See [Packages and resources](/docs/getting-started/packages-and-resources) for these limits.
 
 The plugin also loads its Readie instructions automatically when a conversation mentions Readie, `@remote`, or a Readie exception. Claude Code then follows the rules on this site when it writes code that uses the client, and it uses the [errors reference](/docs/guides/errors) to explain failures.
 

@@ -8,7 +8,7 @@ Find the error in the following table. Each row links to a longer explanation. E
 
 | Symptom | Likely cause | Section |
 | --- | --- | --- |
-| `Readie requires Python 3.12, found Python 3.x` | Wrong local Python version. | [Python version mismatch](#python-version-mismatch) |
+| `Readie requires Python 3.13, found Python 3.x` | Wrong local Python version. | [Python version mismatch](#python-version-mismatch) |
 | `ClusterUnavailableError` | Network problem, or the service is busy or down. | [Cannot connect](#cannot-connect) |
 | `UNAUTHENTICATED ...: a valid bearer token is required` | Missing or wrong token. | [Auth rejected](#auth-rejected) |
 | `NOT_FOUND ...: the session has expired` | The sandbox of the session was cleaned up. | [Session expired](#session-expired) |
@@ -19,11 +19,11 @@ Find the error in the following table. Each row links to a longer explanation. E
 
 ## Python version mismatch
 
-Message: `Readie requires Python 3.12, found Python 3.13`, raised as `IncompatiblePythonError`.
+Message: `Readie requires Python 3.13, found Python 3.14`, raised as `IncompatiblePythonError`.
 
-The function is pickled on the local machine and unpickled by Python 3.12 inside the sandbox. This is safe only when both sides run the same minor version. The client checks the version when it creates a `Client`, which `@remote` does on the first call.
+The function is pickled on the local machine and unpickled by Python 3.13 inside the sandbox. This is safe only when both sides run the same minor version. The client checks the version when it creates a `Client`, which `@remote` does on the first call.
 
-To fix the error, run the program with Python 3.12. Create a Python 3.12 virtual environment, for example with `uv venv --python 3.12`.
+To fix the error, run the program with Python 3.13. Create a Python 3.13 virtual environment, for example with `uv venv --python 3.13`.
 
 ## Cannot connect
 

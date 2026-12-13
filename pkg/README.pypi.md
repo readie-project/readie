@@ -1,7 +1,7 @@
 [![Readie | Secure sandboxes with optimized startup and import times for AI agents and running Python code remotely](https://raw.githubusercontent.com/readie-project/readie/main/assets/banner-wordmark-light.png)](https://readie.org)
 
 [![PyPI](https://img.shields.io/pypi/v/readie)](https://pypi.org/project/readie)
-[![Python 3.12](https://img.shields.io/badge/python-3.12-blue)](https://readie.org/docs/getting-started/installation)
+[![Python 3.13](https://img.shields.io/badge/python-3.13-blue)](https://readie.org/docs/getting-started/installation)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](https://github.com/readie-project/readie/blob/main/LICENSE)
 
 [Readie](https://readie.org) runs Python functions remotely with minimal startup and
@@ -36,9 +36,9 @@ The documentation is at [readie.org](https://readie.org):
 
 ## Install the client
 
-The `readie` package is the Python client for Readie. It requires Python 3.12,
+The `readie` package is the Python client for Readie. It requires Python 3.13,
 because a pickled function is portable only within one Python minor version and
-the remote sandbox runs Python 3.12.
+the remote sandbox runs Python 3.13.
 
 ```bash
 pip install readie
@@ -64,7 +64,7 @@ print(add(1, 2))
 Example output:
 
 ```text
-Python version: 3.12.x (main, ...)
+Python version: 3.13.x (main, ...)
 cloudpickle version: 3.1.x
 Hello from Readie
 Execution completed in ...

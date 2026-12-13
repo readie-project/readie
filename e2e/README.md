@@ -45,7 +45,7 @@ tests (`make -C worker test-e2e`) cover those, and they do not run in CI.
 
 ## Run the suite locally
 
-Use a Linux/amd64 host with Python 3.12, OpenSSL, Docker, and Docker Compose v2.
+Use a Linux/amd64 host with Python 3.13, OpenSSL, Docker, and Docker Compose v2.
 The worker runs privileged, as in the main Compose file.
 
 ```bash
@@ -70,11 +70,11 @@ status, the service logs and the runsc debug logs there.
 | -------- | ------- | ------ |
 | `READIE_E2E_REPORTS` | `.build/e2e` | Directory for reports and failure logs |
 | `READIE_E2E_BUILD_NETWORK` | `default` | Docker network for image builds. Set it to `host` if builds cannot use the default bridge. The running services always use their Compose network. |
-| `PYTHON` | `python3.12` | Interpreter used to create the virtual environment |
+| `PYTHON` | `python3.13` | Interpreter used to create the virtual environment |
 
 ## Run the suite against a deployment
 
-Install the SDK version under test and `e2e/requirements.txt` in a Python 3.12
+Install the SDK version under test and `e2e/requirements.txt` in a Python 3.13
 environment, then run:
 
 ```bash
@@ -86,7 +86,7 @@ The endpoint must serve TLS. If it requires a token, also set
 token is rejected. If `READIE_AUTH_TOKEN` is not set, the calls carry no token
 and the authentication test is skipped. Set `READIE_TLS_CA` to a PEM
 bundle if the deployment uses a private certificate authority, and set `PYTHON`
-if the environment's interpreter is not `python3.12`. The script records the
+if the environment's interpreter is not `python3.13`. The script records the
 endpoint and the SDK version in `deployment.txt` in the reports directory.
 
 ## CI

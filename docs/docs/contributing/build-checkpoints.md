@@ -125,7 +125,7 @@ After a change to worker code only, run this step alone. It does not capture che
 
 ## Use a minimal root filesystem
 
-By default the root filesystem is the base image plus the executor. A base image that carries no packages, such as `python:3.12-alpine`, can instead install only the distributions that the plan needs. This works with either planner.
+By default the root filesystem is the base image plus the executor. A base image that carries no packages, such as `python:3.13-alpine`, can instead install only the distributions that the plan needs. This works with either planner.
 
 1. Write the list of distributions from the plan. The target runs on the host and needs `uv`:
 
@@ -137,8 +137,8 @@ By default the root filesystem is the base image plus the executor. A base image
 
    ```bash
    make generation \
-     ROOTFS_BASE_IMAGE=python:3.12-alpine \
-     ROOTFS_PYTHONPATH=/usr/local/lib/python3.12/site-packages \
+     ROOTFS_BASE_IMAGE=python:3.13-alpine \
+     ROOTFS_PYTHONPATH=/usr/local/lib/python3.13/site-packages \
      ROOTFS_REQUIREMENTS=experiments/a/plan/rootfs-requirements.txt \
      REUSE_PLAN_DIR=experiments/a/plan
    ```

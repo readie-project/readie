@@ -60,7 +60,7 @@ func testCreateSpec(f *fixture) sandbox.CreateSpec {
 		BundleDir:  filepath.Join(f.bundles, testID),
 		RootfsPath: "/opt/executor-rootfs",
 		Args:       []string{"python", "-u", "/app/executor/app.py"},
-		Env:        []string{"EXECUTOR_DIR=/tmp", "PYTHONPATH=/usr/local/lib/python3.12/dist-packages"},
+		Env:        []string{"EXECUTOR_DIR=/tmp", "PYTHONPATH=/usr/local/lib/python3.13/dist-packages"},
 		Cwd:        "/",
 		Mounts: []sandbox.Mount{
 			{Source: "/shared/" + testID, Destination: "/tmp", Type: "bind", Options: []string{"rbind", "rw"}},
@@ -211,7 +211,7 @@ func TestCreate_WritesTheExecutorContract(t *testing.T) {
 	assert.False(t, spec.Process.Terminal,
 		"a pty would need --console-socket and would break log capture")
 	assert.Contains(t, spec.Process.Env, "EXECUTOR_DIR=/tmp")
-	assert.Contains(t, spec.Process.Env, "PYTHONPATH=/usr/local/lib/python3.12/dist-packages")
+	assert.Contains(t, spec.Process.Env, "PYTHONPATH=/usr/local/lib/python3.13/dist-packages")
 	assert.Equal(t, "/opt/executor-rootfs", spec.Root.Path)
 
 	// The socket bind must be last, after the standard mount set.
@@ -698,7 +698,7 @@ func TestExec_RunsTheCommandWithTheBundlesEnvironment(t *testing.T) {
 	}
 	want = append(want, testID, "uv", "pip", "install", "--", "flask")
 	assert.Equal(t, want, argv[0])
-	assert.Contains(t, argv[0], "--env=PYTHONPATH=/usr/local/lib/python3.12/dist-packages")
+	assert.Contains(t, argv[0], "--env=PYTHONPATH=/usr/local/lib/python3.13/dist-packages")
 }
 
 // runsc exits with the command's own status, so a command that ran and failed
@@ -1070,7 +1070,7 @@ func mustEventJSON(t *testing.T, cpuTotal, memUsage, memLimit uint64, cpus, pids
 }
 
 // Pinned: the PATH began with /bin, which on a Debian base is /usr/bin, so python3 was the OS's
-// Python 3.13, not the image's 3.12. The image's /usr/local/bin has to be searched first.
+// Python 3.13, not the image's 3.13. The image's /usr/local/bin has to be searched first.
 func TestBuildSpec_PathSearchesTheImagesOwnBinDirectoryFirst(t *testing.T) {
 	f := newFixture(t)
 	built, err := BuildSpec(testCreateSpec(f))

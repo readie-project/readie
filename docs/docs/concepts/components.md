@@ -48,7 +48,7 @@ For each call the worker obtains a container, either a new one restored from a c
 
 ## Executor
 
-The executor lives in `executor/` and runs on Python 3.12. It is a small Python program that runs inside every sandbox. After a restore, it opens a unix socket named `executor.sock` in `/tmp` of the sandbox, which is shared with the worker. The worker connects to the socket and sends the call.
+The executor lives in `executor/` and runs on Python 3.13. It is a small Python program that runs inside every sandbox. After a restore, it opens a unix socket named `executor.sock` in `/tmp` of the sandbox, which is shared with the worker. The worker connects to the socket and sends the call.
 
 The executor unpickles the call, installs any requested packages, runs the function, and captures its output. It then sends back a result envelope that contains either `ok` with the value, or the exception type, message, and traceback. It handles one call at a time. See [Executor protocol](/docs/architecture/executor-protocol).
 

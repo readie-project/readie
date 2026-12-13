@@ -71,13 +71,13 @@ WORKER_IMAGE    := readie-worker-$(FLAVOR)
 CAPTURE_CPUSET ?=
 
 ifeq ($(FLAVOR),gpu)
-# Kaggle GPU v170, which uses Python 3.12.
-ROOTFS_BASE_IMAGE := gcr.io/kaggle-gpu-images/python@sha256:37c64f7dd9c54116ecd1bcc88817c5469b88387388fade02bfa8bf3fc647d461
+# Kaggle GPU v174, which uses Python 3.13.
+ROOTFS_BASE_IMAGE := gcr.io/kaggle-gpu-images/python:v174
 CAPTURE_GPU_FLAGS := --gpus all
 ROOTFS_EXTRA_INDEX_URL     ?=
 else
-# Kaggle v170, which uses Python 3.12, matching the client/executor:
-ROOTFS_BASE_IMAGE := gcr.io/kaggle-images/python@sha256:dafd4ce5668bbf1ad422e4c109e0f18c9623c3a7c7f48b0235f13142755c40b9
+# Kaggle v174, which uses Python 3.13, matching the client/executor:
+ROOTFS_BASE_IMAGE := gcr.io/kaggle-images/python:v174
 CAPTURE_GPU_FLAGS :=
 # Extra package indexes for pins the default one lacks, comma separated when there are
 # several. Empty for a base whose pins are all on PyPI.
@@ -89,13 +89,13 @@ TAG             ?= $(shell date -u +%Y%m%d-%H%M%S)
 # Distributions installed into the rootfs on top of ROOTFS_BASE_IMAGE: a file with
 # one name per line, relative to the repo root (the Docker build context). The
 # default installs nothing, which suits a full base such as Kaggle's. For a minimal
-# base (python:3.12-alpine) run `make rootfs-requirements` first and pass its output.
+# base (python:3.13-alpine) run `make rootfs-requirements` first and pass its output.
 ROOTFS_REQUIREMENTS        ?= pipeline/rootfs-requirements.txt
 # true fails the image build when a listed distribution cannot be installed.
 ROOTFS_REQUIREMENTS_STRICT ?= true
 # Where the rootfs's Python keeps packages: Kaggle uses dist-packages, the
-# python:3.12 images (slim, alpine) use site-packages.
-ROOTFS_PYTHONPATH          ?= /usr/local/lib/python3.12/dist-packages
+# python:3.13 images (slim, alpine) use site-packages.
+ROOTFS_PYTHONPATH          ?= /usr/local/lib/python3.13/dist-packages
 # Debian or Ubuntu packages, comma separated, installed into the rootfs before the
 # distributions. Empty for a full base such as Kaggle's.
 ROOTFS_APT_PACKAGES        ?=

@@ -287,7 +287,7 @@ function structuredData(siteUrl: string, description: string, repoUrl: string): 
         description,
         url: home,
         applicationCategory: 'DeveloperApplication',
-        softwareRequirements: 'Python 3.12',
+        softwareRequirements: 'Python 3.13',
         downloadUrl: 'https://pypi.org/project/readie',
         license: 'https://www.apache.org/licenses/LICENSE-2.0',
         image: `${siteUrl}/img/social-card.png`,

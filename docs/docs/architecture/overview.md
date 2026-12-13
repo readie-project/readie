@@ -56,7 +56,7 @@ Some settings must agree between components, or the system degrades without an e
 
 - The sandbox settings of the worker (network mode, overlay, GPU) must match the settings used at capture time. The worker checks this at start-up and, by default, drops its checkpoints if they differ.
 - The executor wire protocol version is recorded in the checkpoint manifest. The worker refuses a generation that it does not implement.
-- The Python version of the client must match the Python version of the sandbox (3.12), because functions are pickled on one side and unpickled on the other. The client checks this when it is created.
+- The Python version of the client must match the Python version of the sandbox (3.13), because functions are pickled on one side and unpickled on the other. The client checks this when it is created.
 
 ## What's next
 

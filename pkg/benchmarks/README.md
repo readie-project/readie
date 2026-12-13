@@ -45,7 +45,7 @@ values for the approved deployment. Omit `--plaintext` for a TLS endpoint.
 Keep the sink logs, worker and router logs, and raw CSV for each run separately.
 
 ```sh
-uv run --project pkg --locked --python 3.12 python \
+uv run --project pkg --locked --python 3.13 python \
   pkg/benchmarks/warm_session_latency.py \
   --router "$ROUTER" --plaintext --mode "$MODE" \
   --generation "$GENERATION" --checkpoint-id "$CHECKPOINT" \

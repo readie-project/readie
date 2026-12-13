@@ -5,7 +5,7 @@ description = "Secure sandboxes with optimized startup and import times for AI a
 # PyPI shows README.pypi.md, a short page that points to the documentation. README.md is the
 # detailed page for readers of the repository.
 readme = "README.pypi.md"
-requires-python = "~=3.12.0"
+requires-python = "~=3.13.0"
 license = { text = "Apache-2.0" }
 
 dependencies = [

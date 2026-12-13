@@ -21,7 +21,7 @@ Run all commands from the repository root. Pass variables on the command line, f
 | `ANALYZE_FRESH` | empty | Set to `1` to make `make analyze` ignore an unfinished run and the earlier metadata, and measure every package again. By default it continues an unfinished run in the same image. |
 | `ROOTFS_REQUIREMENTS` | `pipeline/rootfs-requirements.txt` (empty) | File of distribution names, relative to the repository root, that the root filesystem installs on top of `ROOTFS_BASE_IMAGE`. `make rootfs-requirements` writes one from a plan. |
 | `ROOTFS_REQUIREMENTS_STRICT` | `false` | When `true`, the image build fails if a listed distribution does not install. Otherwise the failures are listed in `/etc/readie-rootfs-skipped.txt` in the root filesystem. |
-| `ROOTFS_PYTHONPATH` | `/usr/local/lib/python3.12/dist-packages` | Where the root filesystem's Python keeps packages. The `python:3.12` images use `/usr/local/lib/python3.12/site-packages`. |
+| `ROOTFS_PYTHONPATH` | `/usr/local/lib/python3.13/dist-packages` | Where the root filesystem's Python keeps packages. The `python:3.13` images use `/usr/local/lib/python3.13/site-packages`. |
 | `ROOTFS_APT_PACKAGES` | empty | Debian or Ubuntu packages, comma separated, that the root filesystem installs before the distributions. Use it for the system libraries that wheels load and the base image lacks. |
 | `ROOTFS_EXTRA_INDEX_URL` | empty | Extra package indexes for pins that the default one lacks, comma separated when there are several. With any set, the install looks at every index for the best match, so each listed index can supply any package name. Set it empty for a base whose pins are all on PyPI. |
 | `PLAN_DIR` | `pipeline/plan/<flavor>` | Where `make rootfs-requirements` writes the plan and the list. |
@@ -57,7 +57,7 @@ The following names are derived from `FLAVOR`:
 | `lint` | Lint every component, and lint and format-check the protos. |
 | `type` | Type-check the Python components. The Go worker has no `type` target. |
 | `test` | Test every component. The worker tests run with the race detector. Most tests use fakes and run anywhere. |
-| `system-test` | Run the system suite in `e2e/`: build and start NGINX, the router and a gVisor worker, run the installed SDK against them over TLS, and remove the stack. Needs a Linux/amd64 host with Docker, Docker Compose v2, OpenSSL and Python 3.12. |
+| `system-test` | Run the system suite in `e2e/`: build and start NGINX, the router and a gVisor worker, run the installed SDK against them over TLS, and remove the stack. Needs a Linux/amd64 host with Docker, Docker Compose v2, OpenSSL and Python 3.13. |
 | `help` | List the annotated targets. |
 
 The command `make lint type test` repeats the component checks in CI. CI also runs `make system-test` as the `system` job.

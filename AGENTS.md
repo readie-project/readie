@@ -20,13 +20,13 @@ offline. Everything talks gRPC over contracts in `protos/`.
 | `nginx`     | NGINX        | Client-facing proxy                                                       |
 | `router/`   | Python 3.13  | Placement, cluster registry                                               |
 | `worker/`   | Go 1.26      | Sandbox lifecycle, checkpoint/restore, executor I/O                       |
-| `executor/` | Python 3.12  | Runs _inside_ every sandbox; unpickles and calls the function             |
-| `pkg/`      | Python 3.12  | `readie-client`, the `@remote` SDK (imported and distributed as `readie`) |
+| `executor/` | Python 3.13  | Runs _inside_ every sandbox; unpickles and calls the function             |
+| `pkg/`      | Python 3.13  | `readie-client`, the `@remote` SDK (imported and distributed as `readie`) |
 | `pipeline/` | Python 3.13  | Offline: corpus, package analysis, checkpoint planning, capture           |
-| `playground/` | Python 3.12 | FastAPI service behind the docs playground, the MCP server (`/mcp`) and the stats page (`/stats`); runs visitor code under gVisor; calls Readie like any client |
+| `playground/` | Python 3.13 | FastAPI service behind the docs playground, the MCP server (`/mcp`) and the stats page (`/stats`); runs visitor code under gVisor; calls Readie like any client |
 | `protos/`   | protobuf     | Wire contracts: `execution`, `proxy`, `registry`, `resources`             |
 | `docs/`     | Docusaurus   | Docs site (readie.org); Node pinned in `.nvmrc`                           |
-| `e2e/`      | Python 3.12  | System suite: the installed SDK against real NGINX, router and gVisor worker |
+| `e2e/`      | Python 3.13  | System suite: the installed SDK against real NGINX, router and gVisor worker |
 
 Supporting: `.github/` (CI, CODEOWNERS, PR template), `catalogues/` (per-flavor
 router catalogues), `docker-compose.yml`, and the umbrella root `Makefile`.
@@ -73,9 +73,9 @@ CI runs it as the `system` job. See `e2e/README.md`.
   (worker) both implement it, and a cross-language golden fixture
   (`executor/tests/data/frames.golden.json`) locks them together. Change both sides
   and regenerate the golden; the `golden` CI job checks for drift.
-- **The Python floors are deliberate.** `pkg` and `executor` target 3.12 because the
+- **The Python floors are deliberate.** `pkg` and `executor` target 3.13 because the
   client and the sandbox must run the same minor version, and the sandbox rootfs
-  ships Python 3.12. `router` and `pipeline` target 3.13 because they control their
+  ships Python 3.13. `router` and `pipeline` target 3.13 because they control their
   own images.
 - **`/run` mirrors the arguments of `@remote`.** The playground's `ReadieExecutionRequest`
   (`playground/src/readie_playground/app.py`) carries every argument of `@remote`
@@ -94,7 +94,7 @@ CI runs it as the `system` job. See `e2e/README.md`.
   client-side and unpickled in the sandbox, and that is only safe within one minor
   version. `readie.Client()` calls `check_python_version()` (`pkg/src/readie/_compat.py`)
   and raises `IncompatiblePythonError` unless the local interpreter is exactly
-  `REQUIRED_PYTHON` (3.12). If the executor's Python changes, update
+  `REQUIRED_PYTHON` (3.13). If the executor's Python changes, update
   `REQUIRED_PYTHON`, `requires-python` in `pkg/pyproject.toml` and the
   executor's together.
 

@@ -29,14 +29,14 @@
 # constant --platform, and this way an experiment can override it.
 ARG ROOTFS_PLATFORM=linux/amd64
 # The rootfs base image. The Makefile selects it per FLAVOR.
-ARG ROOTFS_BASE_IMAGE=python:3.12-slim
+ARG ROOTFS_BASE_IMAGE=python:3.13-slim
 
 # ---------------------------------------------------------------------------
 # The executor, built as a wheel rather than copied as a loose file. A wheel
 # carries its own metadata and entry point, so the sandbox runs
 # `python -m readie_executor` and the rootfs has no idea where the source lived.
 # ---------------------------------------------------------------------------
-FROM python:3.12-slim AS executor-wheel
+FROM python:3.13-slim AS executor-wheel
 RUN pip install --no-cache-dir build
 WORKDIR /src
 COPY executor/ ./
@@ -203,7 +203,7 @@ RUN apt-get update \
 # Both the pipeline and the worker-base inherit from this stage so that the
 # massive rootfs is copied exactly once, eliminating duplicate ~26 GB storage.
 # ---------------------------------------------------------------------------
-FROM python:3.12-slim AS host-base
+FROM python:3.13-slim AS host-base
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
@@ -295,8 +295,8 @@ ENV READIE_DATA_DIR="/app/data"
 ENV READIE_PLAN_DIR="/app/plan"
 
 # Must correspond to the rootfs stage above: Kaggle's Python keeps packages in
-# dist-packages, the python:3.12 images (slim, alpine) in site-packages.
-ARG ROOTFS_PYTHONPATH=/usr/local/lib/python3.12/dist-packages
+# dist-packages, the python:3.13 images (slim, alpine) in site-packages.
+ARG ROOTFS_PYTHONPATH=/usr/local/lib/python3.13/dist-packages
 ENV ROOTFS_PYTHONPATH=${ROOTFS_PYTHONPATH}
 
 # Runtime modes. These are part of what a checkpoint is sensitive to, so they
