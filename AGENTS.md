@@ -73,10 +73,11 @@ CI runs it as the `system` job. See `e2e/README.md`.
   (worker) both implement it, and a cross-language golden fixture
   (`executor/tests/data/frames.golden.json`) locks them together. Change both sides
   and regenerate the golden; the `golden` CI job checks for drift.
-- **The Python floors are deliberate.** `pkg` and `executor` target 3.13 because the
-  client and the sandbox must run the same minor version, and the sandbox rootfs
-  ships Python 3.13. `router` and `pipeline` target 3.13 because they control their
-  own images.
+- **The Python floors are deliberate.** `pkg`, `executor` and `playground` target 3.13
+  because the client and the sandbox must run the same minor version, and the sandbox
+  rootfs ships Python 3.13. The playground pickles the visitor's function in its own
+  process through the `readie` client, so it is held to the client's version. `router`
+  and `pipeline` target 3.13 because they control their own images.
 - **`/run` mirrors the arguments of `@remote`.** The playground's `ReadieExecutionRequest`
   (`playground/src/readie_playground/app.py`) carries every argument of `@remote`
   under the same name and passes it to `readie.remote` untouched, and makes no
@@ -95,8 +96,9 @@ CI runs it as the `system` job. See `e2e/README.md`.
   version. `readie.Client()` calls `check_python_version()` (`pkg/src/readie/_compat.py`)
   and raises `IncompatiblePythonError` unless the local interpreter is exactly
   `REQUIRED_PYTHON` (3.13). If the executor's Python changes, update
-  `REQUIRED_PYTHON`, `requires-python` in `pkg/pyproject.toml` and the
-  executor's together.
+  `REQUIRED_PYTHON`, `requires-python` in `pkg/pyproject.toml` and in the
+  executor's and the playground's `pyproject.toml`, and the playground's Docker
+  base image together.
 
 ## Conventions
 
@@ -157,7 +159,7 @@ There are three kinds of documentation, each with one audience:
 | The `/stats` response or the spans it reads | `playground/README.md` (Stats); `docs/src/utils/fetchStats.ts`, and the copy of `docs/src/pages/stats.tsx` that says what each value measures |
 | Trust boundaries, auth, TLS or network defaults | `SECURITY.md`; site `architecture/security-model`, `architecture/security`, `contributing/deploy-with-tls` |
 | CI jobs or the PR checklist | `CONTRIBUTING.md`; site `contributing/pull-requests` |
-| A Python version floor | This file, `CONTRIBUTING.md`, `pkg/README.pypi.md`, site `getting-started/installation`, `getting-started/faq`, `guides/troubleshooting` |
+| A Python version floor | This file, `README.md`, `CONTRIBUTING.md`, `pkg/README.md`, `pkg/README.pypi.md`, `playground/README.md`, `pipeline/README.md`, `e2e/README.md`; site `getting-started/installation`, `getting-started/faq`, `guides/troubleshooting`, `contributing/conventions`, `contributing/setup`, `architecture/design-decisions` |
 | An error message users see | Site `guides/troubleshooting` and `guides/errors` |
 
 If a change adds a page to the site, add it to the right folder in `docs/docs/`,

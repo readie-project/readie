@@ -13,9 +13,9 @@ def test_required_minor_version_is_accepted() -> None:
     check_python_version((*REQUIRED_PYTHON, 7))
 
 
-@pytest.mark.parametrize("version", [(3, 11), (3, 13), (2, 12)])
+@pytest.mark.parametrize("version", [(3, 11), (3, 12), (3, 14), (2, 13)])
 def test_other_versions_raise(version: tuple[int, int]) -> None:
-    with pytest.raises(IncompatiblePythonError, match=r"requires Python 3\.12"):
+    with pytest.raises(IncompatiblePythonError, match=r"requires Python 3\.13"):
         check_python_version(version)
 
 

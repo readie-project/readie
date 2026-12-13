@@ -38,10 +38,14 @@ captured it.
 `grpcurl`. A worker code change therefore rebuilds in seconds and does not touch
 the 26 GB root filesystem layer.
 
-The two Python version floors are deliberate. `pkg` and `executor` are installed
+The Python version floors are deliberate. `pkg` and `executor` are installed
 into someone else's process (a user's script and the sandbox image,
-respectively), so they must work on whatever is already there. `router` and
-`pipeline` control their own images and can pin their versions.
+respectively), so they must work on whatever is already there. The client and
+the sandbox must run the same Python minor version, because a pickled function
+is portable only within one minor version. `playground` calls Readie through
+the client and pickles the visitor's function in its own process, so it is held
+to the same version. `router` and `pipeline` control their own images and can
+pin their versions.
 
 ## Getting set up
 

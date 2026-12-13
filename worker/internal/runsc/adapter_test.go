@@ -1070,7 +1070,7 @@ func mustEventJSON(t *testing.T, cpuTotal, memUsage, memLimit uint64, cpus, pids
 }
 
 // Pinned: the PATH began with /bin, which on a Debian base is /usr/bin, so python3 was the OS's
-// Python 3.13, not the image's 3.13. The image's /usr/local/bin has to be searched first.
+// Python, not the image's. The image's /usr/local/bin has to be searched first.
 func TestBuildSpec_PathSearchesTheImagesOwnBinDirectoryFirst(t *testing.T) {
 	f := newFixture(t)
 	built, err := BuildSpec(testCreateSpec(f))

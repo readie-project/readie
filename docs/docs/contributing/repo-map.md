@@ -16,6 +16,7 @@ Readie is a single repository that contains several programs. Each folder has it
 | `worker/` | Go 1.26 | Starts and stops sandboxes, restores checkpoints, and communicates with the executor. |
 | `executor/` | Python 3.13 | Runs inside every sandbox. Unpickles the function and calls it. |
 | `pipeline/` | Python 3.13 | Offline tool that builds checkpoints. It is not part of serving a request. |
+| `playground/` | Python 3.13 | Service behind the docs playground and the Readie MCP server. It runs code through the `readie` client like any other user. |
 | `protos/` | Protocol Buffers | The gRPC message and service definitions shared by all components. |
 
 The repository contains these additional folders and files:

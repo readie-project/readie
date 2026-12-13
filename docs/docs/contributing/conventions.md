@@ -83,18 +83,19 @@ Additional details:
 
 ## Python version floors
 
-All use Python 3.13. Two of them (`pkg` and `executor`) are held to the same Python version.
+All use Python 3.13. Three of them (`pkg`, `executor` and `playground`) are held to the same Python version.
 
 | Component | Python | Reason |
 | --- | --- | --- |
 | `pkg/` | 3.13 | Runs inside the user's own program. |
 | `executor/` | 3.13 | Runs inside the sandbox image, whose Python is 3.13. |
+| `playground/` | 3.13 | Pickles the visitor's function in its own process through the `readie` client. |
 | `router/` | 3.13 | Has its own container image. |
 | `pipeline/` | 3.13 | Has its own container image. |
 
-The client pickles the function, and the executor unpickles it. Pickled functions are safe to share only between the same Python minor version. For this reason `readie.Client()` refuses to start unless the interpreter is exactly 3.13. The constant is `REQUIRED_PYTHON` in `pkg/src/readie/_compat.py`.
+The client pickles the function, and the executor unpickles it. The playground pickles functions through the client, so it follows the same rule. Pickled functions are safe to share only between the same Python minor version. For this reason `readie.Client()` refuses to start unless the interpreter is exactly 3.13. The constant is `REQUIRED_PYTHON` in `pkg/src/readie/_compat.py`.
 
-If the Python version of the executor changes, update these three values together: `REQUIRED_PYTHON`, the `requires-python` line in `pkg/pyproject.toml`, and the `requires-python` line in `executor/pyproject.toml`. CI tests `pkg` and `executor` on 3.13, and `router` and `pipeline` on 3.13.
+If the Python version of the executor changes, update these values together: `REQUIRED_PYTHON`, the `requires-python` line in `pkg/pyproject.toml`, the `requires-python` line in `executor/pyproject.toml`, the `requires-python` line in `playground/pyproject.toml`, and the base image in `playground/Dockerfile`. CI tests every Python component on 3.13.
 
 ## Shared `alpha` constant
 

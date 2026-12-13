@@ -62,7 +62,7 @@ New fields get new numbers. Numbers are never reused or renumbered. `buf breakin
 
 See [Changing protos](/docs/contributing/changing-protos).
 
-## 4. Python 3.13 on the client and executor, checked at runtime
+## 4. Python 3.13 on the client, executor and playground, checked at runtime
 
 - Status: Accepted
 
@@ -72,12 +72,12 @@ The client pickles a function on the user's machine, and the executor unpickles 
 
 ### Decision
 
-The client (`pkg`) and the executor require exactly Python 3.13 (`requires-python = "~=3.13.0"`). `readie.Client()` also checks the interpreter when it is created and raises `IncompatiblePythonError` unless the interpreter is 3.13. The router and the pipeline use Python 3.13, because they control their own images.
+The client (`pkg`), the executor and the playground require exactly Python 3.13 (`requires-python = "~=3.13.0"`). The playground pickles functions through the client, so it follows the client's rule. `readie.Client()` also checks the interpreter when it is created and raises `IncompatiblePythonError` unless the interpreter is 3.13. The router and the pipeline use Python 3.13, because they control their own images.
 
 ### Consequences
 
 - Users on other versions receive a clear error up front instead of a confusing failure inside the sandbox.
-- If the sandbox Python version changes, three places must change together: `REQUIRED_PYTHON` in `pkg/src/readie/_compat.py` and the `requires-python` fields in `pkg` and `executor`.
+- If the sandbox Python version changes, four places must change together: `REQUIRED_PYTHON` in `pkg/src/readie/_compat.py` and the `requires-python` fields in `pkg`, `executor` and `playground`. The base image of the playground changes with them.
 
 See [Errors](/docs/guides/errors).
 

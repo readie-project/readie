@@ -82,15 +82,17 @@ details, see [Request lifecycle](https://readie.org/docs/architecture/request-li
 | [`executor/`](executor/) | Python 3.13 | Runs _inside_ every sandbox; unpickles and calls the function             |
 | [`pkg/`](pkg/)           | Python 3.13 | `readie-client`, the `@remote` SDK (imported and distributed as `readie`) |
 | [`pipeline/`](pipeline/) | Python 3.13 | Offline: corpus, package analysis, checkpoint planning, capture           |
+| [`playground/`](playground/) | Python 3.13 | FastAPI service behind the docs playground and the MCP server; calls Readie like any client |
 
 [`protos/`](protos/) is the single source of truth for every wire contract.
 [`pipeline/Dockerfile`](pipeline/Dockerfile) is the single source of truth for
 everything a checkpoint is bound to: the root filesystem it is captured against,
 the pinned gVisor release, and the base image it ships in.
 
-The two Python floors are deliberate. `pkg` and `executor` are installed into
+The Python floors are deliberate. `pkg` and `executor` are installed into
 someone else's process (a user's script and the sandbox image), so they must work
-on whatever is already there. `router` and `pipeline` control their own images
+on whatever is already there. `playground` uses the `readie` client, so it is held
+to the client's version. `router` and `pipeline` control their own images
 and pin their versions. For the roles of the components, see
 [Components](https://readie.org/docs/concepts/components).
 

@@ -226,6 +226,17 @@ the hostname `run.readie.org` serves only `POST /` (the `/run` route of the serv
 See [Configure Tempo trace metrics](https://grafana.com/docs/grafana-cloud/platform/security-and-account-management/account-management/cloud-stacks/grafana-dbcfg-app/traces/)
 for details on Grafana Cloud’s processors, filters, and histogram types.
 
+## Python version
+
+The playground requires Python 3.13 (`requires-python = "~=3.13.0"` in `pyproject.toml`).
+`userfn.py` builds the visitor's script into a `@remote` function, and the `readie`
+client pickles it in the playground process. The sandbox unpickles it, which is safe only
+within one Python minor version. `readie.Client()` raises `IncompatiblePythonError` on any
+other version, so the playground holds the same version as `pkg/` and `executor/`. When
+the executor's Python changes, update `requires-python` in `pyproject.toml` and the base
+images in `Dockerfile` in the same change. `AGENTS.md` lists every place that changes with
+the version.
+
 ## Develop
 
 ```bash

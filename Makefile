@@ -72,12 +72,12 @@ CAPTURE_CPUSET ?=
 
 ifeq ($(FLAVOR),gpu)
 # Kaggle GPU v174, which uses Python 3.13.
-ROOTFS_BASE_IMAGE := gcr.io/kaggle-gpu-images/python:v174
+ROOTFS_BASE_IMAGE := gcr.io/kaggle-gpu-images/python@sha256:fc720c15545eb096a510e1f085b17fc118387a007599424d953a4f327b71cacf
 CAPTURE_GPU_FLAGS := --gpus all
 ROOTFS_EXTRA_INDEX_URL     ?=
 else
 # Kaggle v174, which uses Python 3.13, matching the client/executor:
-ROOTFS_BASE_IMAGE := gcr.io/kaggle-images/python:v174
+ROOTFS_BASE_IMAGE := gcr.io/kaggle-images/python@sha256:7de5e1496c568335455c8bb1f86f5c36f0591e87e92e9aa9f0eefcd07f227c66
 CAPTURE_GPU_FLAGS :=
 # Extra package indexes for pins the default one lacks, comma separated when there are
 # several. Empty for a base whose pins are all on PyPI.

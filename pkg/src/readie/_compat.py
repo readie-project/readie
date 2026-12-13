@@ -7,7 +7,7 @@ import sys
 from readie.errors import IncompatiblePythonError
 
 # Must match the executor's interpreter and the ``requires-python`` floor.
-REQUIRED_PYTHON: tuple[int, int] = (3, 12)
+REQUIRED_PYTHON: tuple[int, int] = (3, 13)
 
 
 def check_python_version(version: tuple[int, ...] | None = None) -> None:
