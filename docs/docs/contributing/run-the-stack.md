@@ -38,14 +38,14 @@ A generation that captured no checkpoints starts a worker whose every request is
 
 ## Compose variables
 
-Compose reads a `.env` file in the repository root for variable substitution. To tune worker settings, copy `.env.example` to `.env` and edit the applicable values below. Compose passes only variables it explicitly maps to a service's environment.
+Compose reads a `.env` file in the repository root for variable substitution. To tune worker settings, copy `.env.example` to `.env` and edit the applicable values below. Compose passes only variables it explicitly maps to a service's environment. The Production column lists the value that `docker-compose.prod.yml` sets; an empty cell means the file does not override the default.
 
-| Variable | Default | Effect |
-| --- | --- | --- |
-| `READIE_IGNORE_CGROUPS` | `true` | Sets the worker's `SANDBOX_IGNORE_CGROUPS`. Required on Docker Desktop, where cgroup delegation blocks gVisor. Harmless on other platforms. |
-| `READIE_WORKER_MEM_TOTAL` | `4Gi` | Memory the worker offers to the router. |
-| `READIE_WORKER_MAX_EXECUTORS` | `8` | Maximum number of concurrent sandboxes. `0` means unlimited. |
-| `READIE_SANDBOX_IDLE_TTL` | `5m` | Sets the worker's `SANDBOX_IDLE_TTL`: how long a session's sandbox stays warm after its last call. The worker's own default is `5m`. |
+| Variable | Default | Production | Effect |
+| --- | --- | --- | --- |
+| `READIE_IGNORE_CGROUPS` | `true` |  | Sets the worker's `SANDBOX_IGNORE_CGROUPS`. Required on Docker Desktop, where cgroup delegation blocks gVisor. Harmless on other platforms. |
+| `READIE_WORKER_MEM_TOTAL` | `4Gi` | `10Gi` | Memory the worker offers to the router. |
+| `READIE_WORKER_MAX_EXECUTORS` | `8` | `10` | Maximum number of concurrent sandboxes. `0` means unlimited. |
+| `READIE_SANDBOX_IDLE_TTL` | `5m` | `2m` | Sets the worker's `SANDBOX_IDLE_TTL`: how long a session's sandbox stays warm after its last call. |
 
 The GPU worker also reads `READIE_WORKER_GPU_TOTAL` (default `16Gi`). Its memory and sandbox defaults differ from the CPU worker (`8Gi` and `4`). The GPU worker needs the NVIDIA container toolkit and a GPU image built with `make generation FLAVOR=gpu`. Start it with `docker compose --profile gpu up`.
 

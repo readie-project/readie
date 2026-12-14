@@ -48,7 +48,7 @@ The worker adds the following controls, verified in the code:
 - **Shared filesystem, private writes.** All sandboxes use one root filesystem on disk. Writes go to an in-memory overlay (`root:memory`) that is private to the sandbox. The worker refuses to start with an overlay of `all:`, which would hide the executor's socket, or `:self`, which would write into the shared filesystem.
 - **Limits.** Memory comes from the request (default 1 GiB). CPU is capped at half a core and processes at 100, both fixed values in the worker. `NoNewPrivileges` is set. The program runs as root inside the sandbox, which is not root on the host.
 - **One call at a time.** The executor accepts one connection and runs one function at a time, so two calls never share an interpreter. The worker keeps a container idle for reuse only when the call belongs to a session.
-- **Time limit.** `EXECUTION_TIMEOUT` sets the limit, one hour by default.
+- **Time limit.** `EXECUTION_TIMEOUT` sets the limit, 5 minutes per call.
 
 gVisor has the following limits:
 

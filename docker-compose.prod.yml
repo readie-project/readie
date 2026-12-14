@@ -5,8 +5,14 @@ services:
         volumes:
             - ./nginx/nginx.prod.conf:/etc/nginx/nginx.conf:ro
             - ./nginx/certs:/etc/nginx/certs:ro
+    router:
+        environment:
+            # Longest one execution may run, in seconds. The worker's value
+            # below is the same limit; keep the two equal.
+            EXECUTION_TIMEOUT: ${READIE_EXECUTION_TIMEOUT_S:-300}
     worker:
         environment:
+            EXECUTION_TIMEOUT: ${READIE_EXECUTION_TIMEOUT:-5m}
             WORKER_MEM_TOTAL: ${READIE_WORKER_MEM_TOTAL:-10Gi}
             WORKER_MAX_EXECUTORS: ${READIE_WORKER_MAX_EXECUTORS:-10}
             SANDBOX_IDLE_TTL: ${READIE_SANDBOX_IDLE_TTL:-2m}

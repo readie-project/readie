@@ -67,7 +67,7 @@ except readie.RemoteExecutionError as err:
 | --- | --- | --- |
 | `ClusterUnavailableError` | The service is unreachable, or no workers are available. | Retry later. |
 | `PermissionDeniedError` | `READIE_AUTH_TOKEN` is missing or wrong. | Set the token. |
-| `RemoteTimeoutError` | The `timeout` elapsed. | Raise the timeout, or leave it unset. |
+| `RemoteTimeoutError` | The `timeout` elapsed, or the service limit of 5 minutes per call. | Raise the timeout (up to 5 minutes), or leave it unset. |
 | `ResourceExhaustedError` | The cluster is full, or too many calls are queued on one session. | Retry later, or spread work over sessions. |
 | `SessionExpiredError` | The sandbox of the session was removed. | Open a new session. |
 | `InvalidRequestError` | The request was rejected, including `disable_optimized_execution=True` on a session that already runs from a snapshot, a `checkpoint_id` that no snapshot matches, and a failed `packages=` install. | Fix the request. |

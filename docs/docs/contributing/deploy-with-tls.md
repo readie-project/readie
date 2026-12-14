@@ -92,7 +92,7 @@ server {
 Two settings are specific to gRPC:
 
 - `http2 on;` enables HTTP/2, which gRPC requires.
-- `grpc_read_timeout` and `grpc_send_timeout` are `1h`, which lets a long-running call stay open. The router's execution timeout (`EXECUTION_TIMEOUT`) defaults to 3600 seconds, so the values match. If you raise `EXECUTION_TIMEOUT`, raise these two settings as well.
+- `grpc_read_timeout` and `grpc_send_timeout` are `1h`, which lets a long-running call stay open. The router's execution timeout (`EXECUTION_TIMEOUT`) is 5 minutes in production, so the `1h` proxy values are an upper bound that the execution timeout reaches first. If you raise `EXECUTION_TIMEOUT`, raise these two settings as well.
 
 ## Step 4: Enable the bearer token
 

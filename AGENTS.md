@@ -179,7 +179,29 @@ The ones that matter most:
   identifiers keep their literal names (`READIE_AUTH_TOKEN`, `readie`).
 - Do not write values that change, such as the `alpha` weight, image sizes or
   timings, unless the page says how they were measured. Point to where the value
-  lives instead.
+  lives instead. Configured limits are the exception: a timeout, idle TTL or
+  capacity that the Compose files set is stated as the production value (see the
+  next rule).
+- State the value a setting has in the production deployment, not the built-in
+  default. Production means the values the Compose files set for it
+  (`docker-compose.yml` with `docker-compose.prod.yml` layered on top, and any
+  `.env` mapping), which override the defaults in
+  `router/src/readie_router/config.py` and `worker/internal/config/config.go`.
+  For example, if the production Compose file sets `SANDBOX_IDLE_TTL` to 2m, the
+  reader sees 2m even though the worker default is 5m, so a page that says 5m is wrong.
+  Look up each such value in the Compose files first, and fall back to the code
+  default only when Compose does not set it.
+  - Prose on every docs site page gives only the production value, and omits the
+    default when Compose overrides it. Do not write "in production" next to
+    "default" in the same sentence.
+  - Reference tables in Contribute (configuration reference, configure the
+    services, run the stack) have a **Default** column and a **Production** column.
+    Leave Production empty for a setting that Compose does not override.
+  - Component READMEs are written for maintainers and lead with the code default,
+    followed by the production value in the short form
+    `(default 5m; 2m in production)`.
+  - If the production value is unclear or differs between Compose files, ask
+    before writing it.
 - Tag every code fence with a language. Show expected output in a separate fence.
 - Check each claim against the code before writing it. Do not copy a claim from a
   README without checking it.

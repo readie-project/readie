@@ -90,7 +90,7 @@ A sandbox technology from Google that intercepts the system calls of a program i
 
 ### idle TTL
 
-A duration that a warm container may remain unused before the worker destroys it. The setting is `SANDBOX_IDLE_TTL` and the default is 5 minutes. The check runs every 30 seconds. See [Container lifecycle](/docs/architecture/container-lifecycle).
+A duration that a warm container may remain unused before the worker destroys it. The setting is `SANDBOX_IDLE_TTL` and the value is 2 minutes. The check runs every 30 seconds. See [Container lifecycle](/docs/architecture/container-lifecycle).
 
 ## M
 

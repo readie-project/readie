@@ -61,7 +61,7 @@ NGINX passes execution HTTP/2 streams to `router:50051`. The separate completion
 2. If the call has a session ID, waits for the turn of that session. Only one call per session runs at a time.
 3. Converts the config into a demand. A missing memory budget becomes the router default (1 GiB). A call is a GPU call if the config says so or if any GPU memory budget is set. The router also validates and dedupes the `packages=` list, and rejects the call with `INVALID_ARGUMENT` if an entry is not a valid requirement.
 4. Runs [placement](/docs/architecture/placement), which returns a worker, optionally a container to reuse, a checkpoint ID, and the packages that the worker still has to install.
-5. Opens a stream to the chosen worker with a deadline of `EXECUTION_TIMEOUT` (one hour by default).
+5. Opens a stream to the chosen worker with a deadline of `EXECUTION_TIMEOUT` (5 minutes).
 
 ## 4. Router relays both directions
 

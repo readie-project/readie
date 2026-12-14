@@ -44,17 +44,17 @@ Reports contain no exception messages, tracebacks, arguments, or results. Upload
 A call has no client-side deadline unless one is set. Pass `timeout` (in seconds) on the function, or set it for every call:
 
 ```python
-@remote(timeout=900)
+@remote(timeout=240)
 def long_job(...): ...
 ```
 
 ```python
 import readie
 
-readie.configure(timeout=900)
+readie.configure(timeout=240)
 ```
 
-The service also enforces its own upper limit on the run time of a single call (an hour by default). A call that exceeds a deadline raises `RemoteTimeoutError`.
+The service also enforces its own upper limit on the run time of a single call (5 minutes on the hosted service). A call that exceeds a deadline, including this limit, raises `RemoteTimeoutError`. A `timeout` longer than 5 minutes does not extend the limit.
 
 ## Control output
 

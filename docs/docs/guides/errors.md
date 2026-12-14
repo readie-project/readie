@@ -33,7 +33,7 @@ A `TransportError` indicates that the call did not complete because of the route
 | Exception | gRPC status | Condition | Action |
 | --- | --- | --- | --- |
 | `ClusterUnavailableError` | `UNAVAILABLE` | The service is unreachable or no worker is available. | Retry later. |
-| `RemoteTimeoutError` | `DEADLINE_EXCEEDED` | The `timeout` passed. | Raise or remove `timeout`. |
+| `RemoteTimeoutError` | `DEADLINE_EXCEEDED` | The `timeout` passed, or the service limit of 5 minutes per call. | Raise or remove `timeout`, up to the 5-minute service limit. Split longer work into several calls. |
 | `InvalidRequestError` | `INVALID_ARGUMENT`, `FAILED_PRECONDITION`, `OUT_OF_RANGE` | The router or worker rejected the request. The cases are `disable_optimized_execution=True` on a session already restored from a snapshot, a `checkpoint_id` that the router does not list (`INVALID_ARGUMENT`) or that differs from the snapshot the session runs on (`FAILED_PRECONDITION`), an invalid `packages=` requirement (`INVALID_ARGUMENT`), and a failed `packages=` install (`FAILED_PRECONDITION`). | Correct the request. For a failed install, read the log lines that precede the exception. |
 | `ResourceExhaustedError` | `RESOURCE_EXHAUSTED` | No worker has room, a session's queue wait exceeded 60 s (router default), or a message was too large. | Retry later, or use more sessions. |
 | `ExecutionCancelledError` | `CANCELLED` | The call was cancelled. | Retry if the cancellation was unintended. |
