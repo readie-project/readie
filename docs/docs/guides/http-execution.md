@@ -49,7 +49,7 @@ The request body is a JSON object. The `code` field is required and must contain
 | Field | Type | Default | Description |
 | ----- | ---- | ------- | ----------- |
 | `code` | `string` | required | Python source code. |
-| `timeout` | `number` or `null` | `3600` | Deadline for the whole call, in seconds. The execution ends with an error when the deadline passes. Default is 3600 seconds. |
+| `timeout` | `number` or `null` | `null` | Deadline for the whole call, in seconds. The execution ends with an error when the deadline passes. With `null`, no client deadline applies, and the service limit of 5 minutes per call still ends the execution. |
 | `session` | `string` or `null` | `null` | Session whose interpreter the request reuses. An empty string means no session. |
 | `gpu` | `boolean` | `false` | Request GPU execution. |
 | `memory` | `string`, `integer` or `null` | `"1Gi"` | Initial memory budget. Default is 1 GiB. An integer is a number of bytes. |

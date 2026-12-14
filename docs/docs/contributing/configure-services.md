@@ -23,7 +23,7 @@ Incorrect memory settings cause the most severe failures, so configure them firs
 
 `WORKER_MEM_TOTAL` is the memory that the worker offers to the router, and the router schedules calls against it. The worker does not measure the machine, because inside a container it would read the host's memory instead of the container's. If the value exceeds the memory of the container, the router places too much work on one worker, and a sandbox can be killed for running out of memory during a call.
 
-The default is `4Gi`. With Compose, set the value in the `.env` file:
+The production stack sets `10Gi`. With Compose, set the value in the `.env` file:
 
 ```bash
 READIE_WORKER_MEM_TOTAL=16Gi
@@ -59,10 +59,10 @@ If a call appears to have run out of memory, the worker retries it once with a l
 
 A call that uses a [session](/docs/concepts/sessions) leaves its sandbox running so that the next call is fast. Two timers determine how long the sandbox remains:
 
-| Setting            | Component | Default       | Effect                                                                            |
-| ------------------ | --------- | ------------- | --------------------------------------------------------------------------------- |
-| `SANDBOX_IDLE_TTL` | worker    | `5m`          | After this idle time, the worker destroys the sandbox. `0` turns the cleanup off. |
-| `EXECUTOR_TTL`     | router    | `600` seconds | After this idle time, the router forgets the sandbox.                             |
+| Setting | Component | Default | Production | Effect |
+| ------------------ | --------- | ------------- | --- | --------------------------------------------------------------------------------- |
+| `SANDBOX_IDLE_TTL` | worker | `5m` | `2m` | After this idle time, the worker destroys the sandbox. `0` turns the cleanup off. |
+| `EXECUTOR_TTL` | router | `600` seconds |  | After this idle time, the router forgets the sandbox. |
 
 To keep session sandboxes for 15 minutes, raise both values so that they stay in step:
 
@@ -103,12 +103,14 @@ Keep the setting `true` in production. Set it to `false` only for experiments, w
 
 A long call can reach three separate limits. Raise every limit that applies.
 
-| Limit                                       | Component                       | Default      |
-| ------------------------------------------- | ------------------------------- | ------------ |
-| Per-call `timeout`                          | caller (`@remote(timeout=...)`) | none         |
-| `EXECUTION_TIMEOUT`                         | router                          | 3600 seconds |
-| `EXECUTION_TIMEOUT`                         | worker                          | `1h`         |
-| `grpc_read_timeout` and `grpc_send_timeout` | NGINX configuration             | `1h`         |
+| Limit | Component | Default | Production |
+| ------------------------------------------- | ------------------------------- | ------------ | --- |
+| Per-call `timeout` | caller (`@remote(timeout=...)`) | none |  |
+| `EXECUTION_TIMEOUT` | router | 3600 seconds | 300 seconds |
+| `EXECUTION_TIMEOUT` | worker | `1h` | `5m` |
+| `grpc_read_timeout` and `grpc_send_timeout` | NGINX configuration | `1h` |  |
+
+The production Compose file sets both `EXECUTION_TIMEOUT` values to 5 minutes through `READIE_EXECUTION_TIMEOUT_S` (router, seconds) and `READIE_EXECUTION_TIMEOUT` (worker). Keep the two equal.
 
 ## Point the router at the catalogue
 

@@ -47,7 +47,7 @@ The router therefore holds a queue for each session. A second call on a session 
 
 The router keeps no timer for a session, and `Session.close()` sends nothing. Only the lifetime of the sandbox matters. A session ends in the following cases:
 
-- **Worker idle timeout.** The worker destroys the sandbox of a session after it has been idle for `SANDBOX_IDLE_TTL`. The default is 5 minutes, and 0 disables the timeout. A background check runs every 30 seconds, so removal can lag by up to about 30 seconds. The clock restarts each time the sandbox becomes idle after a call.
+- **Worker idle timeout.** The worker destroys the sandbox of a session after it has been idle for `SANDBOX_IDLE_TTL`. The value is 2 minutes, and 0 disables the timeout. A background check runs every 30 seconds, so removal can lag by up to about 30 seconds. The clock restarts each time the sandbox becomes idle after a call.
 - **Other removal.** The router evicts the worker because it stopped answering health checks, the sandbox is reported as failed or removed, or the router has not heard about the sandbox for 10 minutes (`EXECUTOR_TTL`, default 600 s) and the sandbox is not busy.
 
 The sandbox is not paused or frozen while idle. It stays running and keeps using its memory the whole time.

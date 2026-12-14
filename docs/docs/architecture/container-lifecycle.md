@@ -41,7 +41,7 @@ A failed restore is not an error. The worker logs the failure, starts cold on th
 
 While a call runs, the container counts as "acquired". The load report of the worker to the router counts only acquired containers and reserves the memory limit of each one. Idle containers are not counted, even though they still hold memory on the machine.
 
-Each call has an overall deadline, `EXECUTION_TIMEOUT` (default one hour).
+Each call has an overall deadline, `EXECUTION_TIMEOUT` (5 minutes).
 
 ## Idle
 
@@ -60,7 +60,7 @@ If the next call in the session names the container, the worker first waits for 
 
 ## Idle timeout and reaping
 
-Every 30 seconds, the worker scans idle containers and destroys any that have been idle for at least `SANDBOX_IDLE_TTL`. The default is five minutes. The timer restarts each time the container goes idle again. Setting `SANDBOX_IDLE_TTL` to `0` turns reaping off entirely, and idle containers then live until the worker stops.
+Every 30 seconds, the worker scans idle containers and destroys any that have been idle for at least `SANDBOX_IDLE_TTL`. The value is two minutes. The timer restarts each time the container goes idle again. Setting `SANDBOX_IDLE_TTL` to `0` turns reaping off entirely, and idle containers then live until the worker stops.
 
 ## Memory growth and out-of-memory retry
 

@@ -8,7 +8,7 @@ This page lists every setting that the router, worker, executor, and pipeline re
 
 ## Conventions
 
-- The default is the value used when the variable is unset.
+- The default is the value used when the variable is unset. A Production column lists the value that `docker-compose.prod.yml` sets. An empty cell means the production stack uses the default.
 - Durations in the router are plain numbers of seconds (`30`, `2.5`). Durations in the worker are Go duration strings (`500ms`, `30s`, `5m`, `1h`).
 - Sizes in the worker accept a byte count or a suffix: `512Mi`, `4Gi`, `4GB`. The suffixes `Ki`, `Mi`, `Gi`, and `Ti` are powers of 1024. The suffixes `K`, `M`, `G`, `T`, `KB`, `MB`, `GB`, and `TB` are powers of 1000.
 - Booleans in the worker accept `true`/`false`, `1`/`0`, and `t`/`f`.
@@ -73,13 +73,13 @@ The router reads its settings from environment variables, or from a `.env` file 
 
 ### Placement
 
-| Variable               | Default              | Description                                                                                                                                                                                                                                     |
-| ---------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `MEMORY_HEADROOM`      | `0.9`                | Fraction (above 0, up to 1) of a worker's memory the router will commit.                                                                                                                                                                        |
-| `DEFAULT_MEMORY`       | `1073741824` (1 GiB) | Memory, in bytes, given to a call whose `@remote` sets none. Accepts plain bytes only.                                                                                                                                                          |
-| `CATALOGUE_DIR`        | empty                | Folder of `<flavor>.json` checkpoint catalogues. Empty means no checkpoint selection, so every call cold-starts. The compose file sets it to `/var/lib/readie/catalogues`. See [flavors and catalogues](/docs/concepts/flavors-and-catalogues). |
-| `SESSION_WAIT_TIMEOUT` | `60`                 | Seconds a call waits for its turn when its session is already busy.                                                                                                                                                                             |
-| `EXECUTION_TIMEOUT`    | `3600`               | Seconds an execution may run before it times out.                                                                                                                                                                                               |
+| Variable | Default | Production | Description |
+| ---------------------- | -------------------- | --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MEMORY_HEADROOM` | `0.9` |  | Fraction (above 0, up to 1) of a worker's memory the router will commit. |
+| `DEFAULT_MEMORY` | `1073741824` (1 GiB) |  | Memory, in bytes, given to a call whose `@remote` sets none. Accepts plain bytes only. |
+| `CATALOGUE_DIR` | empty |  | Folder of `<flavor>.json` checkpoint catalogues. Empty means no checkpoint selection, so every call cold-starts. The compose file sets it to `/var/lib/readie/catalogues`. See [flavors and catalogues](/docs/concepts/flavors-and-catalogues). |
+| `SESSION_WAIT_TIMEOUT` | `60` |  | Seconds a call waits for its turn when its session is already busy. |
+| `EXECUTION_TIMEOUT` | `3600` | `300` | Seconds an execution may run before it times out. |
 
 ### Liveness and clean-up
 
@@ -136,12 +136,12 @@ The checkpoint and root filesystem location is fixed at `/var/lib/readie` inside
 
 ### Capacity
 
-| Variable                      | Default         | Description                                                                               |
-| ----------------------------- | --------------- | ----------------------------------------------------------------------------------------- |
-| `WORKER_MEM_TOTAL`            | `4Gi`           | Memory the worker offers to the router. Must match the memory the container actually has. |
-| `WORKER_GPU_TOTAL`            | `0`             | GPU memory the worker offers. Set it on `gpu` workers.                                    |
-| `WORKER_MAX_EXECUTORS`        | `0` (unlimited) | Most sandboxes at once.                                                                   |
-| `WORKER_UTILIZATION_INTERVAL` | `10s`           | How often the worker reports load to the router.                                          |
+| Variable | Default | Production | Description |
+| ----------------------------- | --------------- | --- | ----------------------------------------------------------------------------------------- |
+| `WORKER_MEM_TOTAL` | `4Gi` | `10Gi` | Memory the worker offers to the router. Must match the memory the container actually has. |
+| `WORKER_GPU_TOTAL` | `0` |  | GPU memory the worker offers. Set it on `gpu` workers. |
+| `WORKER_MAX_EXECUTORS` | `0` (unlimited) | `10` | Most sandboxes at once. |
+| `WORKER_UTILIZATION_INTERVAL` | `10s` |  | How often the worker reports load to the router. |
 
 ### Memory growth
 
@@ -155,20 +155,20 @@ Growth stops at the call's `max_memory`, or at the worker's capacity when the ca
 
 ### Sandbox runtime
 
-| Variable                 | Default                                     | Description                                                                                                     |
-| ------------------------ | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `RUNSC_BINARY`           | `/usr/local/bin/runsc`                      | Path to the gVisor binary. Absolute.                                                                            |
-| `RUNSC_ROOT`             | `/run/readie-runsc`                         | gVisor's state directory, owned by this worker. Absolute.                                                       |
-| `SANDBOX_NETWORK`        | `sandbox`                                   | `none`, `sandbox` or `host`, passed to gVisor as `--network`.                                                   |
-| `SANDBOX_HOST_UDS`       | `create`                                    | Whether a socket made inside the sandbox is visible on the host. The executor needs it.                         |
-| `SANDBOX_OVERLAY`        | `root:memory`                               | Copy-on-write layer over the shared root filesystem. Values starting `all:` or containing `:self` are rejected. |
-| `SANDBOX_PLATFORM`       | empty                                       | gVisor platform. Empty uses gVisor's default.                                                                   |
-| `SANDBOX_IGNORE_CGROUPS` | `false`                                     | Skip cgroup enforcement. Compose sets `true` through `READIE_IGNORE_CGROUPS`.                                   |
-| `SANDBOX_GPU`            | `true` on a `gpu` worker, otherwise `false` | Enables gVisor's NVIDIA proxy in the sandbox.                                                                   |
-| `SANDBOX_DEBUG`          | `false`                                     | Turns on gVisor debug logging.                                                                                  |
-| `SANDBOX_DEBUG_LOG_DIR`  | `/var/log/runsc`                            | Where that debug log goes.                                                                                      |
-| `CGROUP_PARENT`          | `/readie`                                   | Parent cgroup for sandboxes.                                                                                    |
-| `SANDBOX_IDLE_TTL`       | `5m`                                        | How long a finished session's sandbox stays warm before it is destroyed. `0` or negative turns reaping off.     |
+| Variable | Default | Production | Description |
+| ------------------------ | ------------------------------------------- | --- | --------------------------------------------------------------------------------------------------------------- |
+| `RUNSC_BINARY` | `/usr/local/bin/runsc` |  | Path to the gVisor binary. Absolute. |
+| `RUNSC_ROOT` | `/run/readie-runsc` |  | gVisor's state directory, owned by this worker. Absolute. |
+| `SANDBOX_NETWORK` | `sandbox` |  | `none`, `sandbox` or `host`, passed to gVisor as `--network`. |
+| `SANDBOX_HOST_UDS` | `create` |  | Whether a socket made inside the sandbox is visible on the host. The executor needs it. |
+| `SANDBOX_OVERLAY` | `root:memory` |  | Copy-on-write layer over the shared root filesystem. Values starting `all:` or containing `:self` are rejected. |
+| `SANDBOX_PLATFORM` | empty |  | gVisor platform. Empty uses gVisor's default. |
+| `SANDBOX_IGNORE_CGROUPS` | `false` |  | Skip cgroup enforcement. Compose sets `true` through `READIE_IGNORE_CGROUPS`. |
+| `SANDBOX_GPU` | `true` on a `gpu` worker, otherwise `false` |  | Enables gVisor's NVIDIA proxy in the sandbox. |
+| `SANDBOX_DEBUG` | `false` |  | Turns on gVisor debug logging. |
+| `SANDBOX_DEBUG_LOG_DIR` | `/var/log/runsc` |  | Where that debug log goes. |
+| `CGROUP_PARENT` | `/readie` |  | Parent cgroup for sandboxes. |
+| `SANDBOX_IDLE_TTL` | `5m` | `2m` | How long a finished session's sandbox stays warm before it is destroyed. `0` or negative turns reaping off. |
 
 `SANDBOX_NETWORK`, `SANDBOX_HOST_UDS`, `SANDBOX_OVERLAY` and `SANDBOX_GPU` are part of a checkpoint's compatibility check. They must match the values the checkpoints were captured with. See [Checkpoints](/docs/concepts/checkpoints).
 
@@ -183,15 +183,15 @@ Each sandbox is also limited to half a CPU (quota 50000 per period 100000) and 1
 
 ### Timeouts
 
-| Variable                 | Default | Description                                                    |
-| ------------------------ | ------- | -------------------------------------------------------------- |
-| `EXECUTION_TIMEOUT`      | `1h`    | Longest one execution may run.                                 |
-| `DIAL_TOTAL_TIMEOUT`     | `60s`   | Total time to connect to a sandbox's executor.                 |
-| `RESPONSE_IDLE_TIMEOUT`  | `30s`   | Longest silence from the executor while a result is streaming. |
-| `RUNSC_COMMAND_TIMEOUT`  | `30s`   | Time limit for one gVisor command.                             |
-| `CONTAINER_STOP_TIMEOUT` | `2s`    | Time a sandbox gets to stop.                                   |
-| `CLEANUP_TIMEOUT`        | `30s`   | Time allowed for clean-up work.                                |
-| `SHUTDOWN_TIMEOUT`       | `30s`   | Time allowed for shutdown.                                     |
+| Variable | Default | Production | Description |
+| ------------------------ | ------- | --- | -------------------------------------------------------------- |
+| `EXECUTION_TIMEOUT` | `1h` | `5m` | Longest one execution may run. |
+| `DIAL_TOTAL_TIMEOUT` | `60s` |  | Total time to connect to a sandbox's executor. |
+| `RESPONSE_IDLE_TIMEOUT` | `30s` |  | Longest silence from the executor while a result is streaming. |
+| `RUNSC_COMMAND_TIMEOUT` | `30s` |  | Time limit for one gVisor command. |
+| `CONTAINER_STOP_TIMEOUT` | `2s` |  | Time a sandbox gets to stop. |
+| `CLEANUP_TIMEOUT` | `30s` |  | Time allowed for clean-up work. |
+| `SHUTDOWN_TIMEOUT` | `30s` |  | Time allowed for shutdown. |
 
 ### Streaming and logging
 

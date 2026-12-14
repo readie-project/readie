@@ -81,7 +81,7 @@ Entries that are not valid requirement strings are rejected on the local machine
 
 ## Timeouts
 
-The message `RemoteTimeoutError: DEADLINE_EXCEEDED from ...: the execution timed out` means the call exceeded a deadline. For a long call, pass a longer `timeout`. See [Tune your calls](/docs/guides/configure#set-timeouts-for-long-calls).
+The message `RemoteTimeoutError: DEADLINE_EXCEEDED from ...: the execution timed out` means the call exceeded a deadline: either the `timeout` passed, or the service limit of 5 minutes per call. A longer `timeout` does not extend the service limit, so split a longer job into several calls. See [Tune your calls](/docs/guides/configure#set-timeouts-for-long-calls).
 
 ## Missing completion reports
 

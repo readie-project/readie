@@ -38,7 +38,7 @@ Check the following causes in order.
 
 ## Session expired too soon
 
-The worker removes a session's sandbox after it is idle for longer than `SANDBOX_IDLE_TTL` (worker, default 5 minutes). The router forgets it after `EXECUTOR_TTL` (router, default 600 seconds). To keep sessions longer, raise both values as described in [Configure the services](/docs/contributing/configure-services). A second call on a busy session waits up to `SESSION_WAIT_TIMEOUT` (default 60 seconds) and then fails.
+The worker removes a session's sandbox after it is idle for longer than `SANDBOX_IDLE_TTL` (worker, 2 minutes). The router forgets it after `EXECUTOR_TTL` (router, default 600 seconds). To keep sessions longer, raise both values as described in [Configure the services](/docs/contributing/configure-services). A second call on a busy session waits up to `SESSION_WAIT_TIMEOUT` (default 60 seconds) and then fails.
 
 ## Restore or cold start
 

@@ -49,7 +49,7 @@ If the worker cannot determine its own subnet, it fails to start instead of runn
 | CPU | Half a core (quota 50000 per 100000 microsecond period). | Fixed in the worker. |
 | Processes | 100 | Fixed in the worker. |
 | Open files | 4096 | Fixed in the sandbox spec. |
-| Run time | 1 hour per call by default. | Worker `EXECUTION_TIMEOUT` and router `EXECUTION_TIMEOUT`. |
+| Run time | 5 minutes per call. | Worker `EXECUTION_TIMEOUT` and router `EXECUTION_TIMEOUT`. |
 
 If a call dies in a way that indicates an out-of-memory condition, the worker retries once in a new container with a larger limit. The retry applies only to a fresh container, never to the warm container of a session, and only if there is room to grow.
 
@@ -57,7 +57,7 @@ The CPU, process, and memory limits are written into the sandbox spec as cgroup 
 
 ## Lifetime
 
-A sandbox is created for a call. For a call without a [session](/docs/concepts/sessions), the sandbox is destroyed when the call ends. For a call in a session, a successful call leaves the sandbox running and idle so that the next call can reuse it. An idle sandbox is destroyed after `SANDBOX_IDLE_TTL` (default 5 minutes).
+A sandbox is created for a call. For a call without a [session](/docs/concepts/sessions), the sandbox is destroyed when the call ends. For a call in a session, a successful call leaves the sandbox running and idle so that the next call can reuse it. An idle sandbox is destroyed after `SANDBOX_IDLE_TTL` (2 minutes).
 
 ## What's next
 

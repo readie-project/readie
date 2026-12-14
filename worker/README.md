@@ -368,7 +368,7 @@ receive a response and send its session's next request before this worker's
 release goroutine has finished.
 
 `Manager.ReapIdleContainers` destroys an idle container once it has been idle
-for longer than `SANDBOX_IDLE_TTL` (default 5m). The application calls it on a
+for longer than `SANDBOX_IDLE_TTL` (default 5m; 2m in production). The application calls it on a
 fixed 30 s ticker. The timer restarts each time the container goes idle again
 after a resume. The timer applies only to session-bound containers, because a
 container released without a session is destroyed on its first release. Setting
@@ -509,8 +509,8 @@ parameter, which is how the tests build fixtures in temporary directories.
 
 Capacity:
 
-- `WORKER_MEM_TOTAL`: bytes, or a suffixed size such as `8Gi` (default 4 GiB).
-- `WORKER_MAX_EXECUTORS`: 0 means unbounded.
+- `WORKER_MEM_TOTAL`: bytes, or a suffixed size such as `8Gi` (default 4 GiB; 10Gi in production).
+- `WORKER_MAX_EXECUTORS`: 0 means unbounded (default 0; 10 in production).
 - `WORKER_UTILIZATION_INTERVAL`
 
 Flavor and GPU:
@@ -544,10 +544,10 @@ Optional variables:
   `SANDBOX_IGNORE_CGROUPS`, `SANDBOX_DEBUG`, `SANDBOX_DEBUG_LOG_DIR`
 - `CGROUP_PARENT`, `CHECKPOINT_STRICT_COMPAT`
 - `LOG_LEVEL`, `LOG_FORMAT`, `APP_ENV`
-- Duration overrides: `EXECUTION_TIMEOUT`, `DIAL_TOTAL_TIMEOUT`,
+- Duration overrides: `EXECUTION_TIMEOUT` (default 1h; 5m in production), `DIAL_TOTAL_TIMEOUT`,
   `RESPONSE_IDLE_TIMEOUT`, `SHUTDOWN_TIMEOUT`, `CLEANUP_TIMEOUT`,
   `CONTAINER_STOP_TIMEOUT`, `RUNSC_COMMAND_TIMEOUT`, `CHECKPOINT_TIMEOUT`,
-  `STATS_INTERVAL`, `SANDBOX_IDLE_TTL` (default 5m)
+  `STATS_INTERVAL`, `SANDBOX_IDLE_TTL` (default 5m; 2m in production)
 - `STREAM_LOGS` and `STREAM_STATS`. `STREAM_LOGS` has no effect (see
   [Request flow](#request-flow)).
 
