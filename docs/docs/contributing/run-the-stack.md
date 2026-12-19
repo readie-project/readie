@@ -4,7 +4,7 @@ sidebar_position: 7
 description: Start the NGINX proxy, router, and worker on one machine with Docker Compose and verify that they are healthy.
 ---
 
-Use this procedure to start a full Readie stack on one machine: an NGINX proxy, the router, and one worker. The stack runs under Docker Compose, and `make run-local` wraps the commands. It runs without trace export or Grafana credentials by default. To enable export, see [View traces in Grafana](/docs/contributing/view-traces).
+Use this procedure to start a full Readie stack on one machine: an NGINX proxy, the router, and one worker. The stack runs under Docker Compose, and `make run-local` wraps the commands. It runs without trace or metric export or Grafana credentials. To enable export, see [View traces in Grafana](/docs/contributing/view-traces).
 
 :::warning[Worker requires a gVisor host]
 The worker runs sandboxes with gVisor (`runsc`). gVisor works only on an amd64 Linux host and fails under emulation, so the worker does not run on Apple Silicon. The router and NGINX run anywhere Docker runs.

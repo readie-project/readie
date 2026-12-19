@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/metric/noop"
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -34,6 +36,7 @@ import (
 	"github.com/readie-project/readie/worker/internal/registry"
 	"github.com/readie-project/readie/worker/internal/runsc"
 	"github.com/readie-project/readie/worker/internal/sandbox"
+	"github.com/readie-project/readie/worker/internal/telemetry"
 	pb "github.com/readie-project/readie/worker/proto"
 )
 
@@ -56,6 +59,8 @@ type Deps struct {
 	NewNetworkProvisioner func(cfg config.Config, log *slog.Logger) (network.Provisioner, error)
 	// Clock drives retry loops.
 	Clock clock.Clock
+	// Meter records process-local execution and load metrics.
+	Meter metric.Meter
 }
 
 func (d Deps) withDefaults() Deps {
@@ -76,6 +81,9 @@ func (d Deps) withDefaults() Deps {
 	}
 	if d.Clock == nil {
 		d.Clock = clock.NewSystem()
+	}
+	if d.Meter == nil {
+		d.Meter = noop.NewMeterProvider().Meter("readie-worker")
 	}
 	return d
 }
@@ -424,8 +432,13 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, tracer trace.
 		AttemptTimeout: cfg.DialAttemptTimeout,
 	}, deps.Clock, log)
 
+	ready, err := deps.Meter.Float64Histogram(telemetry.ReadyDuration, metric.WithUnit("s"))
+	if err != nil {
+		return fail(fmt.Errorf("register sandbox readiness histogram: %w", err))
+	}
 	runner := execution.NewRunner(manager, dialer, reporter, execution.RunnerConfig{
 		WorkerID:           cfg.WorkerID,
+		Flavor:             cfg.WorkerFlavor,
 		ExecutionTimeout:   cfg.ExecutionTimeout,
 		ReleaseTimeout:     cfg.ReleaseTimeout,
 		StatusTimeout:      cfg.StatusTimeout,
@@ -442,7 +455,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, tracer trace.
 			FirstByteTimeout: cfg.FirstByteTimeout,
 			IdleTimeout:      cfg.ResponseIdleTimeout,
 		},
-	}, log, tracer)
+	}, log, tracer, ready)
 	app.runner = runner
 
 	// 5. Reclaim orphans before serving. A process killed without warning
@@ -470,6 +483,9 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger, tracer trace.
 	)
 	app.push("gRPC server", func(ctx context.Context) error { return app.server.GracefulStop(ctx) })
 
+	if err := telemetry.ObserveLoad(deps.Meter, cfg.WorkerFlavor, cfg.MemTotal, manager.Load); err != nil {
+		return fail(err)
+	}
 	return app, nil
 }
 

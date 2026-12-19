@@ -92,6 +92,9 @@ func (s *ExecutionService) RequestExecution(stream executionStream) error {
 	defer span.End()
 
 	fail := func(err error) error {
+		if reason := failureReason(err); reason != "" {
+			stream.SetTrailer(metadata.Pairs(failureReasonKey, reason))
+		}
 		rpcErr := toStatus(err)
 		span.RecordError(err)
 		span.SetStatus(codes.Error, status.Convert(rpcErr).Message())

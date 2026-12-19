@@ -16,34 +16,36 @@ This page lists every setting that the router, worker, executor, and pipeline re
 
 ## OpenTelemetry
 
-The router and CPU/GPU workers configure tracing from standard, case-sensitive `OTEL_*` process environment variables. Export these variables before starting the service. The router does not load `OTEL_*` settings from its `.env` file. The worker loads its local `.env` outside production before initializing telemetry.
+The router and CPU/GPU workers configure traces and metrics from standard, case-sensitive `OTEL_*` process environment variables. Export these variables before starting the service. The router does not load `OTEL_*` settings from its `.env` file. The worker loads its local `.env` outside production before initializing telemetry.
 
-Compose reads the root `.env` for substitution and passes only explicitly declared variables. The base, local, and production configurations default to `OTEL_TRACES_EXPORTER=none` and set no collector endpoint. The optional observability override defaults to `otlp` and supplies `OTEL_EXPORTER_OTLP_ENDPOINT`. The table lists process defaults outside Compose.
+Compose passes only explicitly declared variables from the root `.env`. The base, local and production configurations run without export or a collector endpoint. The optional observability override selects `otlp` for both signals and supplies `OTEL_EXPORTER_OTLP_ENDPOINT=http://telemetry-agent:4317`.
 
-| Variable                                                                 | Default                                       | Description                                                                                                                                                                                |
-| ------------------------------------------------------------------------ | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `OTEL_SERVICE_NAME`                                                      | Router: SDK fallback; worker: `readie-worker` | Telemetry identity, independent of the network hostname `SERVICE_NAME`. Overrides `service.name` in resource attributes. Compose sets `readie-router` and `readie-worker`.                 |
-| `OTEL_RESOURCE_ATTRIBUTES`                                               | empty                                         | Comma-separated resource attributes, such as `deployment.environment.name=production`. Can set `service.name` when `OTEL_SERVICE_NAME` is absent.                                          |
-| `OTEL_SDK_DISABLED`                                                      | `false`                                       | `true` disables recording and exporter creation, including children of sampled parents.                                                                                                    |
-| `OTEL_TRACES_EXPORTER`                                                   | `otlp`                                        | `otlp` or `none`; `none` disables recording and export. An empty value uses `otlp`. Other values fail startup unless `OTEL_SDK_DISABLED=true`.                                             |
-| `OTEL_EXPORTER_OTLP_PROTOCOL`                                            | `grpc`                                        | Only OTLP/gRPC is supported. Other protocols fail startup when tracing is enabled.                                                                                                         |
-| `OTEL_EXPORTER_OTLP_ENDPOINT`                                            | `https://localhost:4317`                      | Optional router and worker process setting for the collector URL. The observability override sets it to `http://telemetry-agent:4317`. `http` selects plaintext; `https` selects TLS.          |
-| `OTEL_EXPORTER_OTLP_TIMEOUT`                                             | `10000`                                       | Export request timeout in milliseconds in both services. The router adapts this to the Python exporter's seconds API.                                                                      |
-| `OTEL_EXPORTER_OTLP_HEADERS`                                             | empty                                         | Comma-separated exporter headers. Grafana credentials belong only on the collector.                                                                                                        |
-| `OTEL_EXPORTER_OTLP_INSECURE`                                            | SDK transport default                         | SDK override for insecure transport; prefer an explicit URL scheme.                                                                                                                        |
-| `OTEL_EXPORTER_OTLP_CERTIFICATE`                                         | system trust                                  | Path to a PEM CA certificate for collector TLS. Mount the file into the service container.                                                                                                 |
-| `OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE`, `OTEL_EXPORTER_OTLP_CLIENT_KEY` | unset                                         | PEM client certificate and private key for collector mutual TLS.                                                                                                                           |
-| `OTEL_TRACES_SAMPLER`                                                    | `parentbased_always_on`                       | Common SDK samplers: `always_on`, `always_off`, `traceidratio`, `parentbased_always_on`, `parentbased_always_off`, `parentbased_traceidratio`. Compose selects `parentbased_traceidratio`. |
-| `OTEL_TRACES_SAMPLER_ARG`                                                | `1.0` for ratio samplers                      | Sampling probability from `0` to `1`. Compose reads `READIE_TRACE_SAMPLE_RATIO`, default `1.0`, into this value for router and workers.                                                    |
-| `OTEL_BSP_SCHEDULE_DELAY`                                                | `5000`                                        | Batch processor export interval in milliseconds.                                                                                                                                           |
-| `OTEL_BSP_MAX_QUEUE_SIZE`                                                | `2048`                                        | Maximum queued spans per service.                                                                                                                                                          |
-| `OTEL_BSP_MAX_EXPORT_BATCH_SIZE`                                         | `512`                                         | Maximum spans per export batch.                                                                                                                                                            |
+| Variable | Default | Production | Description |
+| --- | --- | --- | --- |
+| `OTEL_SERVICE_NAME` | `readie-router` or `readie-worker` | `readie-router` or `readie-worker` | Telemetry identity, independent of the network hostname `SERVICE_NAME`. Overrides `service.name` in resource attributes. |
+| `OTEL_RESOURCE_ATTRIBUTES` | empty | | Comma-separated resource attributes, such as `deployment.environment.name=production`. A process shares its resource between traces and metrics. It generates a UUID for `service.instance.id` at startup unless you set it here. Any override must be unique per live instance. |
+| `OTEL_SDK_DISABLED` | `false` | `false` | `true` disables recording and exporter creation for both signals. |
+| `OTEL_TRACES_EXPORTER` | `otlp` | `none` | `otlp` or `none`; `none` disables tracing. An empty value uses `otlp` outside Compose. Other values fail startup unless `OTEL_SDK_DISABLED=true`. |
+| `OTEL_METRICS_EXPORTER` | `otlp` | `none` | `otlp` or `none`; `none` disables metrics. An empty value uses `otlp` outside Compose. Other values fail startup unless `OTEL_SDK_DISABLED=true`. Tracing settings do not control metrics. |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | `grpc` | | Only OTLP/gRPC is supported. Other protocols fail startup for an enabled signal. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | `https://localhost:4317` | | Collector URL. `http` selects plaintext; `https` selects TLS. |
+| `OTEL_EXPORTER_OTLP_TIMEOUT` | `10000` | | Export request timeout in milliseconds in both services. The router adapts this to the Python exporter's seconds API. |
+| `OTEL_EXPORTER_OTLP_HEADERS` | empty | | Comma-separated exporter headers. Grafana credentials belong only on the collector. |
+| `OTEL_EXPORTER_OTLP_INSECURE` | SDK transport default | | SDK override for insecure transport; prefer an explicit URL scheme. |
+| `OTEL_EXPORTER_OTLP_CERTIFICATE` | system trust | | Path to a PEM CA certificate for collector TLS. Mount the file into the service container. |
+| `OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE`, `OTEL_EXPORTER_OTLP_CLIENT_KEY` | unset | | PEM client certificate and private key for collector mutual TLS. |
+| `OTEL_TRACES_SAMPLER` | `parentbased_always_on` | `parentbased_traceidratio` | Common SDK samplers: `always_on`, `always_off`, `traceidratio`, `parentbased_always_on`, `parentbased_always_off`, `parentbased_traceidratio`. |
+| `OTEL_TRACES_SAMPLER_ARG` | `1.0` for ratio samplers | `1.0` | Sampling probability from `0` to `1`. Compose sets this from `READIE_TRACE_SAMPLE_RATIO`. |
+| `OTEL_BSP_SCHEDULE_DELAY` | `5000` | | Batch span processor export interval in milliseconds. |
+| `OTEL_BSP_MAX_QUEUE_SIZE` | `2048` | | Maximum queued spans per service. |
+| `OTEL_BSP_MAX_EXPORT_BATCH_SIZE` | `512` | | Maximum spans per export batch. |
+| `OTEL_METRIC_EXPORT_INTERVAL` | `60000` | | Cumulative metric export interval in milliseconds. |
 
-Each `OTEL_EXPORTER_OTLP_*` setting above also accepts a signal-specific `OTEL_EXPORTER_OTLP_TRACES_*` override, which takes precedence. On the router, use lowercase exporter and protocol values. Unset an endpoint, protocol, or timeout variable to fall back to its generic value or default. An empty value for one of these settings is invalid. The router reports errors for these settings under their trace-specific names, including when the value came from the generic variable. Disabled tracing skips loading the exporter options. SDK-native resource, sampler, and batch configuration retains the SDK's validation behavior.
+For each `OTEL_EXPORTER_OTLP_*` setting, a signal-specific `OTEL_EXPORTER_OTLP_TRACES_*` or `OTEL_EXPORTER_OTLP_METRICS_*` value takes precedence over the generic setting. On the router, use lowercase exporter and protocol values. Unset an endpoint, protocol or timeout to fall back to its generic value or default; an empty value is invalid. The router reports errors under the signal-specific name, including when the value came from the generic variable. Disabled exporters skip loading their options. The SDKs retain their own validation for resource, sampler, batching and export interval settings.
 
-The router starts a new trace for public requests and chooses its sampling decision. Workers honor the propagated parent decision under parent-based sampling. Client completion-report opt-in does not control server sampling. Both services allow five seconds for best-effort tracer shutdown after draining application work; delivery is not durable.
+The router starts a new trace for public requests and chooses its sampling decision. Workers honor the propagated decision under parent-based sampling. Metrics do not depend on that decision or on client completion reports. Both services allow five seconds for best-effort shutdown of both providers after draining application work; delivery is not durable.
 
-The executor, client library, pipeline, and playground do not initialize an exporting tracing SDK. Do not forward the services' telemetry environment or collector credentials into executor sandboxes.
+The executor, client library, pipeline, and playground do not initialize an exporting SDK for either signal. Do not forward telemetry settings or collector credentials into executor sandboxes.
 
 ### Collector deployment variables
 
@@ -54,7 +56,7 @@ Only the `telemetry-agent` service receives these variables. The base, local, an
 | `GRAFANA_OTLP_ENDPOINT` | Observability override selected | Collector upstream URL for the external OTLP/HTTP backend. Replaces the previous use of `OTEL_EXPORTER_OTLP_ENDPOINT` for the backend URL. |
 | `GRAFANA_OTLP_AUTH` | Observability override selected | Collector Authorization header for Grafana. Never pass it to the router, workers, or sandboxes. |
 
-The collector batches traces and exports to Grafana and the debug exporter. It has no published host port. Configure backend routing, authentication, and any filtering in `otel-collector-config.yaml`. See [View traces in Grafana](/docs/contributing/view-traces).
+The collector batches traces and metrics and exports both over OTLP/HTTP. Traces also go to the debug exporter. The collector has no published host port. Grant its Grafana token `metrics:write` and `traces:write` when exporting both. Configure backend routing, authentication and filtering in `otel-collector-config.yaml`. See [View traces in Grafana](/docs/contributing/view-traces).
 
 ## Router
 

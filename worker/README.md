@@ -222,47 +222,68 @@ notification (bounded by `ReleaseTimeout`), reads the trailer, and closes the
 socket. The RPC does not wait for this work. A later call naming the same
 container waits only for the release; other containers proceed independently.
 
-## Tracing
+## OpenTelemetry
 
 ### Configuration
 
 The base Compose stack starts without a collector or Grafana credentials. It
-sets `OTEL_TRACES_EXPORTER=none` unless overridden. The optional
+sets `OTEL_TRACES_EXPORTER=none` and `OTEL_METRICS_EXPORTER=none` unless overridden. The optional
 [observability overlay](../docs/docs/contributing/view-traces.md) connects both
 worker flavors and the router to a private collector.
 
-`internal/telemetry` initializes tracing from standard, case-sensitive `OTEL_*`
+`internal/telemetry` initializes tracing and metrics from standard, case-sensitive `OTEL_*`
 process environment variables. `main.run` loads the local `.env` outside
 production before initializing the SDK. Compose explicitly supplies the same
 telemetry mapping to CPU and GPU workers; arbitrary host variables are not
 forwarded.
 
-- `OTEL_SERVICE_NAME` defaults to `readie-worker`, independent of the network
-  hostname `SERVICE_NAME`. `OTEL_RESOURCE_ATTRIBUTES` adds resource attributes;
-  `OTEL_SERVICE_NAME` takes precedence over its `service.name` attribute.
+- Both providers share the resource. `OTEL_SERVICE_NAME` defaults to `readie-worker`,
+  independent of the network hostname `SERVICE_NAME`, and overrides `service.name`
+  in `OTEL_RESOURCE_ATTRIBUTES`. The worker generates a UUID for `service.instance.id`
+  at startup unless supplied in `OTEL_RESOURCE_ATTRIBUTES`. An override must be
+  unique per live instance.
 - `OTEL_EXPORTER_OTLP_ENDPOINT` defaults to `https://localhost:4317`. The observability
   overlay sets `http://telemetry-agent:4317`. The worker lets the OTLP SDK
   select its endpoint and security settings. SDK-native headers, CA
   certificates, and client certificate/key variables configure collector TLS.
-- Only `OTEL_TRACES_EXPORTER=otlp` and `OTEL_EXPORTER_OTLP_PROTOCOL=grpc` are
-  supported for export. Unsupported selectors fail startup. `OTEL_SDK_DISABLED=true`
-  or `OTEL_TRACES_EXPORTER=none` disables recording and exporter creation,
-  including children of sampled parents.
-- Signal-specific `OTEL_EXPORTER_OTLP_TRACES_*` settings override generic
-  settings. Export timeout variables use milliseconds, default `10000`.
+- `OTEL_TRACES_EXPORTER` and `OTEL_METRICS_EXPORTER` each accept `otlp` (the
+  standalone default, including an empty selector) or `none`. `none` skips
+  recording and exporter setup for that signal. `OTEL_SDK_DISABLED=true`
+  disables both and skips selector validation.
+- Only `grpc` is supported. `OTEL_EXPORTER_OTLP_TRACES_*` and
+  `OTEL_EXPORTER_OTLP_METRICS_*` override generic settings for their signal.
+  Export timeout variables use milliseconds, default `10000`.
 - The SDK reads sampler and batch settings directly. Compose selects
   `parentbased_traceidratio` with `READIE_TRACE_SAMPLE_RATIO`, default `1.0`,
   so workers preserve the router's sampling decision. An always-on worker
   sampler would instead record children of unsampled router spans.
 - Invalid exporter or resource setup fails startup. An unreachable collector
   does not block service startup; export remains best-effort. After application
-  draining, tracer shutdown has a five-second deadline detached from signal
-  cancellation.
+  draining, both providers flush within a shared five-second deadline detached
+  from signal cancellation.
 
 Grafana credentials belong only on the collector, whose upstream deployment
 setting is `GRAFANA_OTLP_ENDPOINT`. Exporter configuration is not forwarded into
 executor sandboxes. See the shared [OpenTelemetry reference](https://readie.org/docs/contributing/configuration-reference#opentelemetry)
 for defaults and supported settings.
+
+### Metrics
+
+The worker reports its own load in one snapshot per collection, including idle
+zeros. The observable UpDownCounters are `readie.worker.memory.capacity`
+(configured `MemTotal`, bytes), `readie.worker.memory.reserved` (memory reserved
+by acquired containers, bytes, not RSS), and `readie.worker.executors.active`
+(acquired executors, excluding idle warm containers). All three use the `flavor`
+label (`cpu` or `gpu`).
+
+`readie.sandbox.ready.duration` is a base-2 exponential histogram in seconds
+from before acquisition to a successful executor connection. It includes the
+provisioning response and excludes package installation, payload transfer, and
+execution. Each retry that connects records separately. Alongside `flavor`,
+`startup_type` is `warm` for reuse, `restore` for a checkpoint-backed start,
+or `cold` for a fresh start, including fallback after a failed restore.
+Metrics export cumulatively every 60 seconds by default, independent of trace
+sampling. The router does not emit copies of worker load.
 
 ### Spans
 
@@ -391,8 +412,13 @@ The protos declare no `package`, so the method is
 therefore give each worker a distinct id. `WORKER_ID` defaults to `worker-1`
 because a single-worker stack needs no configuration.
 
-The first response carries `worker_id`, `container_id`, `checkpoint_id`, and the
-resource `budgets` that the container ran with.
+The worker advertises `readie-provision-header: 1` in the gRPC metadata of each
+`PostWorkerStatus`. After acquisition, it sends `readie-provisioned: 1` in the
+execution response headers so the router can start the upload. An acquisition
+failure returns the status and failure trailer instead. An internal retry does
+not send a second header. The first response message still carries `worker_id`,
+`container_id`, `checkpoint_id`, and the resource `budgets` that the container
+ran with.
 
 Capacity is reported, not discovered. `WORKER_MEM_TOTAL` and
 `WORKER_MAX_EXECUTORS` accompany every `PostWorkerStatus`. A

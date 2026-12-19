@@ -451,14 +451,14 @@ run-local: ## Run the router and a worker in local mode
 
 # The observability override goes last. It adds the trace collector and needs
 # GRAFANA_OTLP_ENDPOINT and GRAFANA_OTLP_AUTH in the root .env.
-run-prod-instrumented: ## Run in production mode with trace export to Grafana
+run-prod-instrumented: ## Run in production mode with trace and metric export to Grafana
 	docker compose \
 	-f docker-compose.yml \
 	-f docker-compose.prod.yml \
 	-f docker-compose.observability.yml \
 	up -d --build
 
-run-local-instrumented: ## Run in local mode with trace export to Grafana
+run-local-instrumented: ## Run in local mode with trace and metric export to Grafana
 	docker compose \
 	-f docker-compose.yml \
 	-f docker-compose.local.yml \

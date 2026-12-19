@@ -37,6 +37,13 @@ class NoCapacityError(SchedulingError):
         self.candidates = candidates
 
 
+class NoWorkersForFlavorError(NoCapacityError):
+    """Healthy workers are registered, but none serves the requested flavor.
+
+    Retains the capacity error's wire status and message for existing clients.
+    """
+
+
 class SessionBusyError(SchedulingError):
     """Another request for this session is still running.
 
@@ -98,6 +105,10 @@ class CheckpointConflictError(SchedulingError):
 
 class InvalidRequestError(RouterError):
     """The caller sent something the protocol does not allow."""
+
+
+class InvalidPackageError(InvalidRequestError):
+    """The caller sent a requirement that failed validation."""
 
 
 class UnknownCheckpointError(InvalidRequestError):

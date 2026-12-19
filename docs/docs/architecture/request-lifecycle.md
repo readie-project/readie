@@ -18,9 +18,14 @@ sequenceDiagram
     C->>N: config message, then payload chunks
     N->>R: same stream
     R->>R: wait for session turn, place call
-    R->>W: header, then payload chunks
+    R->>W: execution header
     W->>W: get container, report busy
-    W->>E: connect over unix socket
+    W-->>R: acknowledge acquisition
+    par Upload
+        R->>W: payload chunks
+    and Executor startup
+        W->>E: connect over unix socket
+    end
     W->>W: install requested packages in sandbox
     W->>E: framed request
     E->>E: run function
@@ -65,7 +70,7 @@ NGINX passes execution HTTP/2 streams to `router:50051`. The separate completion
 
 ## 4. Router relays both directions
 
-Two tasks run concurrently. The first copies the payload chunks of the client to the worker. Its first message to the worker is a header that carries the request, session, worker, container, and checkpoint IDs, the budgets, the import hints, and the packages to install, with an empty payload. Each client chunk follows. The second task copies the answers of the worker back to the client.
+Two tasks run concurrently. The first copies the payload chunks of the client to the worker. Its first message to the worker is a header that carries the request, session, worker, container, and checkpoint IDs, the budgets, the import hints, and the packages to install, with an empty payload. The router waits for the worker to acknowledge container acquisition in the gRPC response headers before forwarding the payload. This prevents a failed upload from masking a rejection such as exhausted capacity. The second task copies the answers of the worker back to the client.
 
 On the first answer, the router learns which container ran the call and records it for the session. If the client disconnects, the router cancels the worker call. When the call ends, the router always releases its reservation.
 

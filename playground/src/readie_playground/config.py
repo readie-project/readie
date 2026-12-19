@@ -21,7 +21,7 @@ class PlaygroundSettings:
     trust_proxy: bool = False
     router_tls: bool = True
     workdir: str = "/tmp/playground"  # noqa: S108 - a tmpfs inside the container
-    # The Prometheus API that /stats reads span metrics from; empty turns /stats off.
+    # The Prometheus API that /stats reads metrics from; empty turns /stats off.
     stats_prometheus_url: str = ""
     stats_prometheus_user: str = ""
     stats_token: str = field(default="", repr=False)

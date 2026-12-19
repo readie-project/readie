@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -114,6 +115,7 @@ type harnessOptions struct {
 	// real network.Provisioner without touching real root/netns/iptables.
 	network *fakenetwork.Provisioner
 	tracer  trace.Tracer
+	meter   metric.Meter
 }
 
 func withExecutor(opts fakeexecutor.Options) option {
@@ -223,6 +225,7 @@ func newHarness(t *testing.T, opts ...option) *harness {
 			return options.network, nil
 		},
 		Clock: clock.NewSystem(),
+		Meter: options.meter,
 	})
 	require.NoError(t, err)
 	h.App = worker

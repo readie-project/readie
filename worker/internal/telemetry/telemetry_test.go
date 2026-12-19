@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	collectorMetrics "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
 	collector "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	"google.golang.org/grpc"
 )
@@ -50,7 +51,17 @@ func (r *receiver) Export(_ context.Context, request *collector.ExportTraceServi
 	return &collector.ExportTraceServiceResponse{}, nil
 }
 
-func TestProviderExportsOverConfiguredTLSOnShutdown(t *testing.T) {
+type metricsReceiver struct {
+	collectorMetrics.UnimplementedMetricsServiceServer
+	requests chan *collectorMetrics.ExportMetricsServiceRequest
+}
+
+func (r *metricsReceiver) Export(_ context.Context, request *collectorMetrics.ExportMetricsServiceRequest) (*collectorMetrics.ExportMetricsServiceResponse, error) {
+	r.requests <- request
+	return &collectorMetrics.ExportMetricsServiceResponse{}, nil
+}
+
+func TestProvidersExportOverConfiguredTLSOnShutdown(t *testing.T) {
 	for _, entry := range os.Environ() {
 		name, _, _ := strings.Cut(entry, "=")
 		if strings.HasPrefix(name, "OTEL_") {
@@ -60,6 +71,8 @@ func TestProviderExportsOverConfiguredTLSOnShutdown(t *testing.T) {
 	r := &receiver{requests: make(chan *collector.ExportTraceServiceRequest, 1)}
 	server := grpc.NewServer()
 	collector.RegisterTraceServiceServer(server, r)
+	metrics := &metricsReceiver{requests: make(chan *collectorMetrics.ExportMetricsServiceRequest, 1)}
+	collectorMetrics.RegisterMetricsServiceServer(server, metrics)
 	defer server.Stop()
 	httpServer := httptest.NewUnstartedServer(server)
 	httpServer.EnableHTTP2 = true
@@ -72,17 +85,23 @@ func TestProviderExportsOverConfiguredTLSOnShutdown(t *testing.T) {
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://ignored.invalid:4317")
 	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", httpServer.URL)
 	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE", certPath)
+	t.Setenv("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", httpServer.URL)
+	t.Setenv("OTEL_EXPORTER_OTLP_METRICS_CERTIFICATE", certPath)
 	t.Setenv("OTEL_SERVICE_NAME", "custom-worker")
 
-	enabled, err := IsTracingEnabled(os.Getenv)
+	providers, err := NewProviders(t.Context(), true, true)
 	require.NoError(t, err)
-	provider, err := NewProvider(t.Context(), enabled)
-	require.NoError(t, err)
-	_, span := provider.Tracer("test").Start(t.Context(), "call")
+	_, span := providers.Traces.Tracer("test").Start(t.Context(), "call")
 	span.End()
+	loads := 0
+	require.NoError(t, ObserveLoad(providers.Metrics.Meter("test"), "gpu", 123, func() (int32, int64) {
+		loads++
+		return 0, 0
+	}))
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	require.NoError(t, provider.Shutdown(ctx))
+	require.NoError(t, providers.Shutdown(ctx))
+	var instanceID string
 	select {
 	case request := <-r.requests:
 		require.Len(t, request.ResourceSpans, 1)
@@ -91,7 +110,30 @@ func TestProviderExportsOverConfiguredTLSOnShutdown(t *testing.T) {
 			attrs[attr.Key] = attr.Value.GetStringValue()
 		}
 		require.Equal(t, "custom-worker", attrs["service.name"])
+		instanceID = attrs["service.instance.id"]
+		require.NotEmpty(t, instanceID)
 	default:
 		t.Fatal("shutdown did not export the queued span")
+	}
+	select {
+	case request := <-metrics.requests:
+		require.Equal(t, 1, loads, "one snapshot for all three observations")
+		require.Len(t, request.ResourceMetrics, 1)
+		res := request.ResourceMetrics[0]
+		attrs := make(map[string]string)
+		for _, attr := range res.Resource.Attributes {
+			attrs[attr.Key] = attr.Value.GetStringValue()
+		}
+		require.Equal(t, instanceID, attrs["service.instance.id"])
+		require.Equal(t, "custom-worker", attrs["service.name"])
+		points := map[string]int64{}
+		for _, m := range res.ScopeMetrics[0].Metrics {
+			points[m.Name] = m.GetSum().GetDataPoints()[0].GetAsInt()
+		}
+		require.Equal(t, map[string]int64{
+			"readie.worker.memory.capacity": 123, "readie.worker.memory.reserved": 0, "readie.worker.executors.active": 0,
+		}, points)
+	default:
+		t.Fatal("shutdown did not export worker load")
 	}
 }

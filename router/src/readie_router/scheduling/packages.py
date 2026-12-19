@@ -16,7 +16,7 @@ from collections.abc import Container, Iterable
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.utils import canonicalize_name
 
-from readie_router.errors import InvalidRequestError
+from readie_router.errors import InvalidPackageError
 
 
 def normalize_packages(specs: Iterable[str]) -> tuple[str, ...]:
@@ -25,7 +25,7 @@ def normalize_packages(specs: Iterable[str]) -> tuple[str, ...]:
     Each entry is a PEP 508 requirement string. The first occurrence of a
     distribution wins and later ones naming it, however spelled, are dropped.
     The text of the winner is kept as sent, specifier and extras included.
-    Blank entries are skipped. Raises ``InvalidRequestError`` for an entry that
+    Blank entries are skipped. Raises ``InvalidPackageError`` for an entry that
     is not a valid requirement, which also rejects anything that could be read
     as a command-line option.
     """
@@ -38,7 +38,7 @@ def normalize_packages(specs: Iterable[str]) -> tuple[str, ...]:
             requirement = Requirement(text)
         except InvalidRequirement as exc:
             msg = f"{text!r} is not a valid package requirement: {exc}"
-            raise InvalidRequestError(msg) from exc
+            raise InvalidPackageError(msg) from exc
         seen.setdefault(canonicalize_name(requirement.name), text)
     return tuple(text for _, text in sorted(seen.items()))
 

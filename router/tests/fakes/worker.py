@@ -101,6 +101,15 @@ class _FakeStream:
         """Record a request message."""
         self._call.requests.append(request)
 
+    async def initial_metadata(self) -> tuple[tuple[str, str], ...]:
+        if self._worker.error is not None and not self._worker.error_after_output:
+            self._writes_done.set()
+            return ()  # Trailers-only rejection: the response pump raises the error.
+        return (("readie-provisioned", "1"),)
+
+    def done(self) -> bool:
+        return self._call.cancelled
+
     async def done_writing(self) -> None:
         """Note that the client half is complete."""
         self._writes_done.set()

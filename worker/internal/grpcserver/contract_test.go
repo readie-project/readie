@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
 	"github.com/readie-project/readie/worker/internal/container"
@@ -105,6 +106,7 @@ func TestStreamSink_StampsProvisioningOntoEveryMessage(t *testing.T) {
 			{Kind: container.KindGPUMemory, Alloc: 1},
 		},
 	}))
+	assert.Equal(t, []string{"1"}, stream.headers.Get("readie-provisioned"))
 	assert.Empty(t, stream.sent, "Provision must not emit a frame of its own")
 
 	require.NoError(t, sink.Payload([]byte("chunk")))
@@ -198,7 +200,13 @@ func budgetAlloc(budgets []*pb.ResourceBudget, kind pb.ResourceKind) int64 {
 // recordingStream captures what the sink sends.
 type recordingStream struct {
 	executionStream
-	sent []*pb.WorkerExecutionResponse
+	headers metadata.MD
+	sent    []*pb.WorkerExecutionResponse
+}
+
+func (r *recordingStream) SendHeader(md metadata.MD) error {
+	r.headers = metadata.Join(r.headers, md)
+	return nil
 }
 
 func (r *recordingStream) Send(msg *pb.WorkerExecutionResponse) error {

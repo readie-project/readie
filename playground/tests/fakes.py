@@ -89,4 +89,7 @@ class FakeMetrics:
 
     async def samples(self, selector: str, window: timedelta, at: datetime) -> list[Series]:
         self.queries.append(selector)
-        return list(self._calls)
+        return [
+            Series(s.labels, [(t, v) for t, v in s.points if at - window < t <= at])
+            for s in self._calls
+        ]

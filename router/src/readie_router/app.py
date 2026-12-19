@@ -14,7 +14,7 @@ from pathlib import Path
 from types import TracebackType
 
 import structlog
-from opentelemetry import trace
+from opentelemetry import metrics, trace
 
 from readie_router.client_reports import ClientReports
 from readie_router.clock import Clock, MonotonicClock
@@ -47,6 +47,7 @@ class Deps:
     executions: ExecutionClient | None = None
     health: HealthClient | None = None
     tracer: trace.Tracer | None = None
+    meter: metrics.Meter | None = None
 
 
 class App:
@@ -122,6 +123,7 @@ class App:
                 default_memory=settings.default_memory,
                 reports=self._reports,
                 tracer=deps.tracer,
+                meter=deps.meter,
             ),
             registry=RegistryService(state=self._state, clock=self._clock),
             listen_addr=settings.listen_addr,

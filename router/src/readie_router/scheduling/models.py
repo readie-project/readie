@@ -149,6 +149,7 @@ class WorkerRecord:
     gpu_mem_total: int = 0
     executor_count: int = 0
     max_executors: int = 0
+    provision_header: bool = False
 
     # Tracked by the router.
     inflight: int = 0
@@ -216,6 +217,8 @@ class Placement:
     #: For each ignored spec whose version the catalogue knows, the version the base
     #: image has installed. A spec without an entry has no recorded version.
     ignored_versions: Mapping[str, str] = field(default_factory=dict)
+    #: The worker acknowledges acquisition before it reads the payload.
+    provision_header: bool = False
 
     def alloc_of(self, kind: int) -> int:
         """Return the initial byte budget for ``kind``, or 0 if none is set."""

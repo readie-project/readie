@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/metadata"
 
 	"github.com/readie-project/readie/worker/internal/container"
 	"github.com/readie-project/readie/worker/internal/execution"
@@ -99,13 +100,15 @@ type streamSink struct {
 
 var _ execution.Sink = (*streamSink)(nil)
 
-// Provision records the scheduling decision without sending anything.
-//
-// The router reads these fields off the first response it receives, so
-// carrying them on the next real message satisfies the contract without
-// inventing an extra frame. Keeping that choice here, in the transport
-// adapter, means the runner never has to know about it.
+// Provision lets the router start uploading only after acquisition succeeds.
+// Send headers once per RPC, even if the runner retries. The first real response
+// still carries the binding; there is no extra protobuf frame.
 func (s *streamSink) Provision(info execution.ProvisionInfo) error {
+	if s.info.ContainerID == "" {
+		if err := s.stream.SendHeader(metadata.Pairs("readie-provisioned", "1")); err != nil {
+			return fmt.Errorf("send provisioning header: %w", err)
+		}
+	}
 	s.info = info
 	return nil
 }

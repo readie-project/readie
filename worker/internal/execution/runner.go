@@ -10,6 +10,8 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/metric"
+	metricnoop "go.opentelemetry.io/otel/metric/noop"
 	"go.opentelemetry.io/otel/trace"
 	"go.opentelemetry.io/otel/trace/noop"
 	"golang.org/x/sync/errgroup"
@@ -23,6 +25,7 @@ import (
 // RunnerConfig tunes execution behaviour.
 type RunnerConfig struct {
 	WorkerID string
+	Flavor   string
 
 	// ExecutionTimeout bounds one execution end to end.
 	ExecutionTimeout time.Duration
@@ -60,6 +63,9 @@ type RunnerConfig struct {
 }
 
 func (c RunnerConfig) withDefaults() RunnerConfig {
+	if c.Flavor == "" {
+		c.Flavor = "cpu"
+	}
 	if c.ExecutionTimeout <= 0 {
 		c.ExecutionTimeout = time.Hour
 	}
@@ -98,6 +104,7 @@ type Runner struct {
 	cfg        RunnerConfig
 	log        *slog.Logger
 	trace      trace.Tracer
+	ready      metric.Float64Histogram
 
 	// releaseWG tracks telemetry collection and container releases in the background
 	// after their owning RPC has already returned. Shutdown waits on it
@@ -117,12 +124,16 @@ func NewRunner(
 	cfg RunnerConfig,
 	log *slog.Logger,
 	tracer trace.Tracer,
+	ready metric.Float64Histogram,
 ) *Runner {
 	if log == nil {
 		log = slog.Default()
 	}
 	if tracer == nil {
 		tracer = noop.NewTracerProvider().Tracer("worker")
+	}
+	if ready == nil {
+		ready = metricnoop.Float64Histogram{}
 	}
 	cfg = cfg.withDefaults()
 	return &Runner{
@@ -134,6 +145,7 @@ func NewRunner(
 		cfg:            cfg,
 		log:            log,
 		trace:          tracer,
+		ready:          ready,
 	}
 }
 
@@ -288,6 +300,7 @@ func (r *Runner) runOnce(ctx context.Context, req Request, src PayloadSource, si
 		attribute.String("requested_container_id", req.ContainerID),
 		attribute.String("requested_checkpoint_id", req.CheckpointID),
 	))
+	readyStart := time.Now()
 	handle, err := r.containers.Acquire(acquireCtx, req.toAcquire())
 	endSpan(acquireSpan, err)
 	if err != nil {
@@ -319,6 +332,19 @@ func (r *Runner) runOnce(ctx context.Context, req Request, src PayloadSource, si
 
 	dialCtx, dialSpan := r.trace.Start(execCtx, "executor dial")
 	conn, err := r.dialer.Dial(dialCtx, handle.ID)
+	if err == nil {
+		elapsed := time.Since(readyStart).Seconds()
+		startup := "warm"
+		if handle.Created {
+			startup = "cold"
+			if handle.CheckpointID != "" {
+				startup = "restore"
+			}
+		}
+		r.ready.Record(execCtx, elapsed, metric.WithAttributes(
+			attribute.String("startup_type", startup), attribute.String("flavor", r.cfg.Flavor),
+		))
+	}
 	endSpan(dialSpan, err)
 	if err != nil {
 		return Result{}, fmt.Errorf("dial executor: %w", err)

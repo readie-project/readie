@@ -14,20 +14,22 @@ point, which makes awaiting during cleanup fraught; a coroutine can hold a
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import cast
 
 import grpc
 import structlog
-from opentelemetry import trace
+from opentelemetry import metrics, trace
 from opentelemetry.context import Context
+from opentelemetry.util.types import AttributeValue
 
 from readie_router import instrument
 from readie_router.client_reports import METADATA_KEY, ClientReports, ReportError
 from readie_router.errors import InvalidRequestError, RouterError
 from readie_router.grpcserver.session_gate import SessionGate
-from readie_router.grpcserver.status import to_status
+from readie_router.grpcserver.status import request_outcome, to_status
 from readie_router.instrument import (
     KEY_CHECKPOINT_ID,
     KEY_CONTAINER_ID,
@@ -47,6 +49,7 @@ from readie_router.scheduling.models import (
 )
 from readie_router.scheduling.packages import normalize_packages
 from readie_router.scheduling.scheduler import ProvisionRequest, Scheduler
+from readie_router.telemetry import REQUEST_DURATION
 from readie_router.workers.ports import ExecutionClient, ExecutionStream
 
 
@@ -57,6 +60,13 @@ class _Relay:
     bound: bool = False
     responses: int = 0
     payload_bytes: int = 0
+
+
+@dataclass(slots=True)
+class _Completion:
+    """The originating outcome, retained even if abort itself is interrupted."""
+
+    result: tuple[str, str | None] | None = None
 
 
 class ProxyService(proxy_pb2_grpc.ProxyServiceServicer):
@@ -72,9 +82,13 @@ class ProxyService(proxy_pb2_grpc.ProxyServiceServicer):
         default_memory: int,
         reports: ClientReports,
         tracer: trace.Tracer | None = None,
+        meter: metrics.Meter | None = None,
     ) -> None:
         self._log = instrument.get_logger("grpcserver.proxy")
         self._trace = tracer or trace.get_tracer("router.grpcserver.proxy")
+        meter = meter if meter is not None else metrics.NoOpMeter("router.grpcserver.proxy")
+        self._requests = meter.create_counter("readie.requests", unit="1")
+        self._duration = meter.create_histogram(REQUEST_DURATION, unit="s")
         self._reports = reports
         self._scheduler = scheduler
         self._executions = executions
@@ -88,6 +102,8 @@ class ProxyService(proxy_pb2_grpc.ProxyServiceServicer):
         context: grpc.aio.ServicerContext,
     ) -> None:
         """Run one execution on the client's behalf."""
+        completion = _Completion()
+        started = time.monotonic()
         with self._trace.start_as_current_span(
             "ProxyService/RequestExecution",
             context=Context(),  # public callers cannot choose trace identity or sampling
@@ -97,33 +113,62 @@ class ProxyService(proxy_pb2_grpc.ProxyServiceServicer):
             set_status_on_exception=False,
         ) as span:
             try:
-                await self._execute_request(request_iterator, context, span)
+                await self._execute_request(request_iterator, context, span, completion)
             except grpc.aio.AbortError:
-                # `_execute_request` recorded the classified status before aborting.
+                # `_execute_request` already classified the failure before aborting.
                 raise
-            except asyncio.CancelledError:
-                _record_status(span, grpc.StatusCode.CANCELLED, "the call was cancelled")
+            except asyncio.CancelledError as exc:
+                if completion.result is None:
+                    completion.result = request_outcome(exc, context)
+                    if completion.result[1] == "timeout":
+                        _record_status(span, grpc.StatusCode.DEADLINE_EXCEEDED, "deadline expired")
+                    else:
+                        _record_status(span, grpc.StatusCode.CANCELLED, "the call was cancelled")
                 raise
             except Exception as exc:
-                # The server turns an escaping exception into UNKNOWN. Record only
-                # the class: the message can carry worker or payload details.
-                _record_status(span, grpc.StatusCode.UNKNOWN, "internal router error")
-                span.set_attribute("error.type", f"{type(exc).__module__}.{type(exc).__qualname__}")
+                if completion.result is None:
+                    completion.result = request_outcome(exc, context)
+                    # The server turns an escaping exception into UNKNOWN. Record only
+                    # the class: the message can carry worker or payload details.
+                    _record_status(span, grpc.StatusCode.UNKNOWN, "internal router error")
+                    span.set_attribute(
+                        "error.type", f"{type(exc).__module__}.{type(exc).__qualname__}"
+                    )
                 raise
-            _record_status(span, grpc.StatusCode.OK, "")
+            else:
+                completion.result = ("success", None)
+                _record_status(span, grpc.StatusCode.OK, "")
+            finally:
+                elapsed = time.monotonic() - started
+                outcome, reason = completion.result or ("error", "internal")
+                self._duration.record(elapsed, {"outcome": outcome})
+                attrs: dict[str, AttributeValue] = {"outcome": outcome}
+                if reason is not None:
+                    attrs["reason"] = reason
+                self._requests.add(1, attrs)
 
     async def _execute_request(
         self,
         request_iterator: AsyncIterator[proxy_pb2.ClientExecutionRequest],
         context: grpc.aio.ServicerContext,
         span: trace.Span,
+        completion: _Completion,
     ) -> None:
         try:
-            header = await self._read_header(request_iterator, context)
+            header = await self._read_header(request_iterator)
         except InvalidRequestError as exc:
+            # grpc.aio also returns EOF when the peer disappears before the
+            # header. Only a clean half-close can receive the rejection. If
+            # sending it fails, classify the disconnect or expired deadline.
             code, message = to_status(exc)
-            _record_status(span, code, message)
-            await context.abort(code, str(exc))
+            try:
+                await context.abort(code, str(exc))
+            except grpc.aio.AbortError:
+                completion.result = request_outcome(exc, context)
+                _record_status(span, code, message)
+                raise
+            except grpc.aio.InternalError as send_error:
+                raise asyncio.CancelledError from send_error
 
         config = header.config
         span.set_attributes(
@@ -164,21 +209,20 @@ class ProxyService(proxy_pb2_grpc.ProxyServiceServicer):
                         await self._run(header, request_iterator, context)
                 else:
                     await self._run(header, request_iterator, context)
-            except BaseExceptionGroup as group:
-                # The relay runs its two pumps under a TaskGroup, which reports any
-                # failure as a group. Without unwrapping, a perfectly classifiable
-                # worker error would reach the client as UNKNOWN.
-                failure = _representative(group)
+            except (BaseExceptionGroup, RouterError, grpc.aio.AioRpcError) as exc:
+                # Use the same originating failure for the wire status and metrics.
+                # The relay's TaskGroup can include cancellation of the sibling pump.
+                if isinstance(exc, BaseExceptionGroup):
+                    failure = _representative(exc)
+                    event = "execution failed"
+                else:
+                    failure = exc
+                    event = "execution rejected"
+                completion.result = request_outcome(failure, context)
                 code, message = to_status(failure)
 
-                self._log.warning("execution failed", **{KEY_ERROR: str(failure)}, code=code.name)
-                _record_status(span, code, message)
-                await context.abort(code, message)
-            except (RouterError, grpc.aio.AioRpcError) as exc:
-                code, message = to_status(exc)
-
-                self._log.warning("execution rejected", **{KEY_ERROR: str(exc)}, code=code.name)
-                _record_status(span, code, message)
+                self._log.warning(event, **{KEY_ERROR: str(failure)}, code=code.name)
+                _record_status(span, code, message, reason=completion.result[1])
                 await context.abort(code, message)
 
     async def SubmitClientReport(  # noqa: N802 - generated interface
@@ -194,9 +238,7 @@ class ProxyService(proxy_pb2_grpc.ProxyServiceServicer):
         return proxy_pb2.SubmitClientReportResponse()
 
     async def _read_header(
-        self,
-        request_iterator: AsyncIterator[proxy_pb2.ClientExecutionRequest],
-        context: grpc.aio.ServicerContext,  # noqa: ARG002
+        self, request_iterator: AsyncIterator[proxy_pb2.ClientExecutionRequest]
     ) -> proxy_pb2.ClientExecutionRequest:
         """Consume and validate the first message.
 
@@ -328,8 +370,25 @@ class ProxyService(proxy_pb2_grpc.ProxyServiceServicer):
         messages to worker messages one-to-one.
         """
         await stream.write(_worker_header(placement))
+        # A concurrent write can replace a trailers-only rejection with a
+        # synthetic INTERNAL in grpc.aio, even for the response reader. Let
+        # acquisition finish first. The reader owns terminal status and trailers.
+        if placement.provision_header:
+            headers = await stream.initial_metadata()
+            if ("readie-provisioned", "1") not in tuple(headers):
+                return
+        else:
+            # Legacy workers may wait for the body before sending headers.
+            # Allow prompt rejections, but never wait for them indefinitely.
+            try:
+                async with asyncio.timeout(min(0.05, self._execution_timeout / 10)):
+                    await stream.initial_metadata()
+            except TimeoutError:
+                pass
 
         async for message in request_iterator:
+            if stream.done():
+                return
             if message.WhichOneof("data") != "payload":
                 # A second config mid-stream is not part of the protocol. Skip
                 # it rather than forwarding an empty payload frame, which is what
@@ -430,13 +489,16 @@ def _representative(group: BaseExceptionGroup) -> BaseException:
 
     walk(group)
 
-    for leaf in leaves:
-        if isinstance(leaf, RouterError | grpc.aio.AioRpcError):
-            return leaf
-    for leaf in leaves:
-        if not isinstance(leaf, asyncio.CancelledError):
-            return leaf
-    return leaves[0] if leaves else group
+    def priority(leaf: BaseException) -> int:
+        if isinstance(leaf, grpc.aio.AioRpcError):
+            return 2 if leaf.code() is grpc.StatusCode.CANCELLED else 0
+        if isinstance(leaf, RouterError):
+            return 0
+        if isinstance(leaf, asyncio.CancelledError):
+            return 3
+        return 1
+
+    return min(leaves, key=priority, default=group)
 
 
 def _worker_budgets(placement: Placement) -> list[resources_pb2.ResourceBudget]:
@@ -528,7 +590,9 @@ _SERVER_ERROR_CODES = frozenset(
 )
 
 
-def _record_status(span: trace.Span, code: grpc.StatusCode, message: str) -> None:
+def _record_status(
+    span: trace.Span, code: grpc.StatusCode, message: str, *, reason: str | None = None
+) -> None:
     """Record the RPC's final status on its server span.
 
     ``message`` must be the classified, client-visible message, never an
@@ -538,6 +602,9 @@ def _record_status(span: trace.Span, code: grpc.StatusCode, message: str) -> Non
     if code is grpc.StatusCode.OK:
         return
     span.set_attribute("readie.status_message", message)
-    if code in _SERVER_ERROR_CODES:
+    if reason == "no_capacity":
+        span.set_attribute("error.type", grpc.StatusCode.RESOURCE_EXHAUSTED.name)
+        span.set_status(trace.StatusCode.ERROR, message)
+    elif code in _SERVER_ERROR_CODES:
         span.set_attribute("error.type", code.name)
         span.set_status(trace.StatusCode.ERROR, message)

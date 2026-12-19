@@ -119,28 +119,30 @@ give a shell to.
 
 ### Telemetry export
 
-The base Compose stack disables trace export by default and requires no Grafana
-credentials. The [observability overlay](docs/docs/contributing/view-traces.md)
-configures only the router and CPU/GPU workers to send traces by plaintext
+The base Compose stack disables trace and metric export by default and requires no
+Grafana credentials. The [observability overlay](docs/docs/contributing/view-traces.md)
+configures only the router and CPU/GPU workers to send traces and metrics by plaintext
 OTLP/gRPC to `telemetry-agent:4317` on the private container network.
 The collector has no published host port. It owns batching, backend routing, and
 Grafana authentication through collector-only `GRAFANA_OTLP_ENDPOINT` and
 `GRAFANA_OTLP_AUTH`. Do not forward these credentials or the service telemetry
-environment into executor sandboxes.
+environment into executor sandboxes. Grant the collector `metrics:write` and
+`traces:write` when both signals are enabled.
 
-The playground's `/stats` route reads span metrics back from Grafana with its own
-credentials, `PLAYGROUND_STATS_*`, which are separate from the collector's. Give it a
-token with the `metrics:read` scope only. Span metrics are aggregates by service, span
-name and status, with no request or session identifiers, whereas traces carry both, and
-a session identifier is enough to submit code to that session. A token that can read
-traces must not be given to the playground, which handles visitor input.
+The playground's `/stats` route reads metrics from Grafana with separate
+credentials, `PLAYGROUND_STATS_*`. Give it a token with the `metrics:read` scope
+only. The direct instruments use bounded labels for outcome, failure reason, flavor
+and startup type, with no request or session identifiers. Resource identity separates
+live instances. Do not give the playground a token that can read traces, which can
+contain request and session identifiers, or write telemetry.
 
 For a collector outside this trusted network, configure its TLS listener and
 use an `https://` exporter endpoint with CA and optional client certificates.
 Exporter TLS is separate from inbound service RPC security. See
-[Configure tracing](https://readie.org/docs/contributing/configure-services#configure-tracing).
-Disabling client completion reports does not disable server tracing; server
-operators control sampling and SDK/exporter disabling independently.
+[Configure telemetry](https://readie.org/docs/contributing/configure-services#configure-telemetry).
+Metrics do not depend on trace sampling or client completion reports. The
+router reads failure reasons only from internal worker RPC trailers and accepts
+only fixed values. Client-supplied metadata cannot set those reasons.
 
 ### Executor telemetry
 

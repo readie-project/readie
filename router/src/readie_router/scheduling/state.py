@@ -207,6 +207,7 @@ class ClusterState:
         max_executors: int = 0,
         flavor: str = "",
         gpu_mem_total: int = 0,
+        provision_header: bool = False,
     ) -> None:
         """Record a worker's lifecycle state.
 
@@ -220,6 +221,7 @@ class ClusterState:
 
         worker = self.ensure_worker(worker_id, now)
         worker.worker_uri = worker_uri or worker.worker_uri
+        worker.provision_header = provision_header
         worker.status = status
         worker.probe_failures = 0
         if mem_total:

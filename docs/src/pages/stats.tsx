@@ -131,24 +131,24 @@ function Tiles({stats}: {stats: Stats}): ReactNode {
   return (
     <div className={styles.tiles}>
       <Tile
-        label="Requests served"
+        label="Completed requests"
         value={requests ? formatCount(requests.total) : null}
         note={`Last ${stats.window_hours} hours`}
       />
       <Tile
         label="Success rate"
         value={rate === null ? null : formatPercent(rate)}
-        note="Requests without a server error"
+        note="Excludes invalid and cancelled requests"
       />
       <Tile
-        label="Median end-to-end time"
+        label="Median router request time"
         value={latency.end_to_end ? formatMs(latency.end_to_end.p50) : null}
-        note="Measured at the router"
+        note="Successful requests only"
       />
       <Tile
         label="Median sandbox-ready time"
         value={latency.sandbox_ready ? formatMs(latency.sandbox_ready.p50) : null}
-        note="Measured at the worker"
+        note="Through executor connection"
       />
     </div>
   );
@@ -168,7 +168,7 @@ function RequestsChart({hourly}: {hourly: NonNullable<Stats['requests']>['hourly
         role="img"
         aria-label={`Requests per hour over the last ${hourly.length} hours. The busiest hour, starting at ${timeOfDay(
           busiest.start,
-        )}, served ${fullNumber.format(busiest.count)} requests.`}
+        )}, had ${fullNumber.format(busiest.count)} completed requests.`}
         onMouseLeave={() => setActive(null)}>
         <div className={styles.grid} aria-hidden="true">
           {ticks.map((tick) => (
@@ -270,29 +270,29 @@ function LatencyPanel({title, text, values, scale}: {
 }
 
 function Latency({stats}: {stats: Stats}): ReactNode {
-  const {end_to_end: e2e, sandbox_ready: ready} = stats.latency_ms;
+  const {end_to_end: router, sandbox_ready: ready} = stats.latency_ms;
   // One scale for both panels, so their bars compare directly. Room is left for the labels.
-  const scale = Math.max(e2e?.p99 ?? 0, ready?.p99 ?? 0, 1) * 1.25;
+  const scale = Math.max(router?.p99 ?? 0, ready?.p99 ?? 0, 1) * 1.25;
   return (
     <div className={styles.panels}>
       <LatencyPanel
-        title="End-to-end time"
+        title="Router request time"
         text={
           <>
-            End-to-end time runs from the moment the <Link to={GLOSSARY + 'router'}>router</Link> receives a request
-            until it sends the last response.
+            The <Link to={GLOSSARY + 'router'}>router</Link> measures successful requests from the start of its
+            handler through completion. This excludes time spent in the client before or after the call.
           </>
         }
-        values={e2e}
+        values={router}
         scale={scale}
       />
       <LatencyPanel
         title="Sandbox-ready time"
         text={
           <>
-            Sandbox-ready time is how long a <Link to={GLOSSARY + 'worker'}>worker</Link> takes to provide a ready{' '}
-            <Link to={GLOSSARY + 'sandbox'}>sandbox</Link>, whether it reuses a warm one, restores a{' '}
-            <Link to={GLOSSARY + 'checkpoint'}>checkpoint</Link> or starts a new one.
+            The <Link to={GLOSSARY + 'worker'}>worker</Link> measures from <Link to={GLOSSARY + 'sandbox'}>sandbox</Link>{' '}
+            acquisition through connection to the executor. This includes warm reuse, checkpoint restores and cold starts,
+            but excludes package installation and function execution. Each attempt that connects counts separately.
           </>
         }
         values={ready}
@@ -318,7 +318,8 @@ function Dashboard({stats}: {stats: Stats}): ReactNode {
         <div className={clsx('container', styles.wide)}>
           <Heading as="h2">Requests per hour</Heading>
           <p className={styles.sectionText}>
-            Requests that the router received in each of the last {stats.window_hours} hours, in your local time.
+            Requests that the router completed in each of the last {stats.window_hours} hours, in your local time.
+            The counts include rejections and cancellations and do not depend on trace sampling.
           </p>
           {stats.requests ? <RequestsChart hourly={stats.requests.hourly} /> : <Empty />}
         </div>
@@ -343,15 +344,15 @@ export default function StatsPage(): ReactNode {
   return (
     <Layout
       title="Usage and performance statistics"
-      description="Live usage and performance of Readie: requests served, success rate and latency.">
+      description="Live usage and performance of Readie: completed requests, success rate and latency.">
       <main>
         <header className={clsx(styles.section, styles.header)}>
           <div className={clsx('container', styles.wide)}>
             <Heading as="h1">Usage and performance statistics</Heading>
             <p className={styles.lead}>
-              Live usage and performance of <strong>Readie</strong>: requests served, success rate and latency. Every value comes from the traces, timed records of each step, that the{' '}
-              <Link to={GLOSSARY + 'router'}>router</Link> and the <Link to={GLOSSARY + 'worker'}>workers</Link>{' '}
-              record for each request. The page refreshes while it is open.{' '}
+              Live usage and performance of <strong>Readie</strong>: completed requests, success rate and latency.
+              The <Link to={GLOSSARY + 'router'}>router</Link> and <Link to={GLOSSARY + 'worker'}>workers</Link>{' '}
+              measure these values directly, independent of trace sampling or client reports. The page refreshes while it is open.{' '}
               <Link to="/docs/architecture/request-lifecycle">Request lifecycle</Link> describes the path that a request
               takes through them.
             </p>

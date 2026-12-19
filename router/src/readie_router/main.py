@@ -10,7 +10,7 @@ import structlog
 from opentelemetry import trace
 
 from readie_router import instrument, telemetry
-from readie_router.app import App
+from readie_router.app import App, Deps
 from readie_router.config import Settings
 
 
@@ -18,9 +18,14 @@ async def _serve() -> None:
     """Build the router and run it until a signal arrives."""
     settings = Settings()
     instrument.configure_logging(level=settings.log_level, fmt=settings.log_format)
-    tracer = telemetry.create_tracer_provider(telemetry.get_tracing_config())
-    trace.set_tracer_provider(tracer)
+    tracing_config = telemetry.get_tracing_config()
+    metrics_config = telemetry.get_metrics_config()
+    resource = telemetry.create_resource()
+    tracer = telemetry.create_tracer_provider(tracing_config, resource)
+    meter = None
     try:
+        meter = telemetry.create_meter_provider(metrics_config, resource)
+        trace.set_tracer_provider(tracer)
         log = structlog.get_logger("main")
         log.info(
             "starting router",
@@ -36,9 +41,14 @@ async def _serve() -> None:
         for sig in (signal.SIGINT, signal.SIGTERM):
             loop.add_signal_handler(sig, stop.set)
 
-        await App(settings).run(stop)
+        await App(
+            settings, Deps(meter=meter.get_meter("readie-router") if meter is not None else None)
+        ).run(stop)
     finally:
-        telemetry.shutdown_tracer(tracer)
+        if meter is None:
+            telemetry.shutdown_providers(tracer)
+        else:
+            telemetry.shutdown_providers(tracer, meter)
 
 
 def main() -> int:
