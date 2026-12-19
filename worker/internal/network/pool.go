@@ -6,6 +6,13 @@ import (
 	"sync"
 )
 
+// SlotExhaustedError means every network slot is already allocated.
+type SlotExhaustedError struct{ Capacity int }
+
+func (e *SlotExhaustedError) Error() string {
+	return fmt.Sprintf("no free network slot (capacity %d)", e.Capacity)
+}
+
 // ipPool hands out one /30 per container from a fixed subnet - a
 // point-to-point pair (one host address, one sandbox address) rather than a
 // shared /24 with per-host addresses, so no sandbox's veth is ever on the same
@@ -61,7 +68,7 @@ func (p *ipPool) acquire(id string) (sandboxIP, hostIP netip.Addr, err error) {
 		case p.next < p.slots:
 			slot, p.next = p.next, p.next+1
 		default:
-			return netip.Addr{}, netip.Addr{}, fmt.Errorf("no free network slot (capacity %d)", p.slots)
+			return netip.Addr{}, netip.Addr{}, &SlotExhaustedError{Capacity: p.slots}
 		}
 		p.inUse[id] = slot
 	}

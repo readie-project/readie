@@ -24,6 +24,14 @@ class ExecutionStream(Protocol):
         """Send one request message."""
         ...
 
+    async def initial_metadata(self) -> Iterable[tuple[str, str | bytes]]:
+        """Wait for the worker's response headers or terminal status."""
+        ...
+
+    def done(self) -> bool:
+        """Whether the worker has already finished the call."""
+        ...
+
     async def done_writing(self) -> None:
         """Signal that no further requests will be sent."""
         ...

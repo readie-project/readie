@@ -67,7 +67,7 @@ The workflow is `.github/workflows/ci.yml`. It defines these jobs:
 | `protos lint` | `buf lint`, `buf format --diff --exit-code`, and on pull requests `buf breaking` against `main`. |
 | `generated stubs are current` | Installs the pinned generators, runs `make protos`, and fails if the working tree changed. |
 | `framing fixture is current` | Regenerates `executor/tests/data/frames.golden.json` and fails if it changed. See [Change the executor protocol](/docs/contributing/changing-executor-protocol). |
-| `images build` | Renders the default Compose configuration without Grafana credentials. Checks that it keeps the worker mounts, omits the collector, and disables trace export on the router and workers, including under the `gpu` profile. Builds the router without Grafana credentials, builds the worker against a stub base, builds the pipeline's Go helper, and checks the pipeline Dockerfile. |
+| `images build` | Renders the default Compose configuration without Grafana credentials and the observability override with placeholder credentials, including under the `gpu` profile. Checks the worker mounts and that the router and workers export traces and metrics only in the instrumented configuration, through a private collector. Builds the router without Grafana credentials, builds the worker against a stub base, builds the pipeline's Go helper, and checks the pipeline Dockerfile. |
 | `system` | Runs the system suite: the SDK wheel built from the branch calls functions through NGINX, the router and the worker, and the executor runs them inside gVisor. |
 
 The Compose check validates configuration without starting containers. CI does not test capturing a checkpoint.

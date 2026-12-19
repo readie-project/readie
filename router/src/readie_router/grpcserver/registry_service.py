@@ -52,6 +52,7 @@ class RegistryService(registry_pb2_grpc.RegistryServiceServicer):
             now=self._clock.now(),
             mem_total=request.mem_total,
             max_executors=request.max_executors,
+            provision_header=("readie-provision-header", "1") in context.invocation_metadata(),
             flavor=request.flavor,
             gpu_mem_total=request.gpu_mem_total,
         )

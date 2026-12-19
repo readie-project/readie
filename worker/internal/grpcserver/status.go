@@ -16,12 +16,43 @@ import (
 	"github.com/readie-project/readie/worker/internal/container"
 	"github.com/readie-project/readie/worker/internal/execution"
 	"github.com/readie-project/readie/worker/internal/executor"
+	"github.com/readie-project/readie/worker/internal/network"
 	"github.com/readie-project/readie/worker/internal/registry"
 	"github.com/readie-project/readie/worker/internal/sandbox"
 )
 
 // ErrInvalidRequest indicates the caller sent something unusable.
 var ErrInvalidRequest = errors.New("invalid execution request")
+
+const failureReasonKey = "readie-failure-reason"
+
+// failureReason classifies the original failure for the router's metrics.
+// A generic acquisition failure has historically returned ResourceExhausted;
+// that status does not establish that a worker actually ran out of capacity.
+func failureReason(err error) string {
+	var slots *network.SlotExhaustedError
+	code := status.Code(err)
+	switch {
+	case errors.Is(err, execution.ErrExecutionTimeout), errors.Is(err, context.DeadlineExceeded),
+		errors.Is(err, executor.ErrNoResponse), code == codes.DeadlineExceeded:
+		return "timeout"
+	case errors.Is(err, sandbox.ErrRuntimeUnavailable), errors.Is(err, executor.ErrDialTimeout),
+		errors.Is(err, executor.ErrTruncatedResponse), errors.Is(err, registry.ErrRouterUnavailable),
+		code == codes.Unavailable:
+		return "worker_unavailable"
+	case errors.As(err, &slots), code == codes.ResourceExhausted:
+		return "no_capacity"
+	case errors.Is(err, execution.ErrClientClosed), errors.Is(err, context.Canceled), code == codes.Canceled:
+		return "" // the router distinguishes cancellation of its own RPC from the worker's
+	case errors.Is(err, ErrInvalidRequest):
+		return "invalid_config"
+	case errors.Is(err, container.ErrAcquireFailed), errors.Is(err, artifact.ErrNoArtifacts),
+		errors.Is(err, artifact.ErrIncompleteArtifacts), errors.Is(err, execution.ErrPackageInstall):
+		return "provisioning_failed"
+	default:
+		return ""
+	}
+}
 
 // toStatus maps an internal error onto a gRPC status.
 //

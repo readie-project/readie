@@ -39,6 +39,7 @@ type headerStream struct {
 
 func (s *headerStream) Context() context.Context                  { return s.ctx }
 func (s *headerStream) Recv() (*pb.WorkerExecutionRequest, error) { return s.header, s.err }
+func (*headerStream) SetTrailer(metadata.MD)                      {}
 
 // Regression: http.Header canonicalization missed gRPC's lowercase traceparent
 // metadata and silently started a new trace instead of continuing the router's.

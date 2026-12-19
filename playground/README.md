@@ -76,32 +76,33 @@ configured sandbox limits still apply.
 
 `GET /stats` returns the usage statistics that the docs site's stats page
 (`docs/src/pages/stats.tsx`) draws. It runs no code, so it does not pass through `Admission`
-and does not count against the rate limit. The route reads the span metrics that Grafana's
-metrics-generator derives from the router's and the worker's traces, through Grafana's
-Prometheus API:
+and does not count against the rate limit. The route reads direct OpenTelemetry metrics
+from the router and workers through Grafana's Prometheus API:
 
-| Value | Span | Query |
-| ----- | ---- | ----- |
-| Requests served, and per hour | `ProxyService/RequestExecution` on `readie-router` | The stored samples of `traces_spanmetrics_calls_total` |
-| Success rate | The same span | 1 minus the share of that growth in series with `status_code="STATUS_CODE_ERROR"` |
-| End-to-end p50, p95, p99 | The same span | `histogram_quantile` over `traces_spanmetrics_latency`, a native histogram |
-| Sandbox-ready p50, p95, p99 | `container acquire` on `readie-worker` | The same |
+| Value | Query |
+| ----- | ----- |
+| Completed requests, total and per hour | Stored samples of `readie_requests_total`, across all outcomes and instances |
+| Success rate | Counter growth for `outcome="success"` divided by growth for `success` plus `error`; `null` if neither grew |
+| Router request p50, p95, p99 (`latency_ms.end_to_end`) | `histogram_quantile` over the sum of per-series `increase` of `readie_request_duration_seconds{outcome="success"}` |
+| Sandbox-ready p50, p95, p99 | The same calculation on `readie_sandbox_ready_duration_seconds`, across all attempts that connected |
 
-The counts come from the counter's stored samples (a range selector such as
-`traces_spanmetrics_calls_total{…}[86400s]`), summed by the service, rather than from
-`increase`. `increase` extrapolates to the edges of the window, which overstates sparse
-traffic: on a test stack it reported 65 requests for 60. The service adds each rise between
-samples, treats a drop as a counter reset, and counts the first value of a series that began
-inside the window. Each rise goes to the hour of the sample that recorded it, so the hours add
-up to the total.
+The service reads `readie_requests_total[90000s]`: the 24-hour reporting window
+plus one preceding hour for a baseline. For each series, the last sample at or
+before the window sets the starting count. A series with no sample in the
+preceding hour is treated as new, so an export outage longer than that hour can
+hide its baseline. The service adds each increase to the hour of the later
+sample and treats a drop as a counter reset. It does not use PromQL `increase`
+for volume because extrapolation can overstate sparse traffic.
 
-Every value covers the 24 hours before the snapshot was taken. The router marks a request
-as an error only for failures on Readie's side, so a request that the router rejects as
-invalid counts as a success. The `container acquire` span covers reusing a warm sandbox,
-restoring a checkpoint and starting a new container alike. The latency queries require
-native histograms; they do not use `_bucket` series or `by (le)`. Span metrics count only sampled
-traces, so with `READIE_TRACE_SAMPLE_RATIO` below 1 the request counts shrink by that
-factor. The metric and label names live in one place at the top of `stats.py`.
+Every value covers the 24 hours before the snapshot. Invalid and cancelled requests count
+toward volume but do not affect the success rate. A user exception delivered as a result
+counts as a successful RPC. Router latency measures the RPC handler, not client time.
+Sandbox-ready latency runs from acquisition through the connection to the executor. It
+includes warm reuse, checkpoint restores and cold starts, but excludes package installation
+and execution. The latency queries use native histograms, without `_bucket` series or
+`by (le)`, and convert seconds to milliseconds. None of these values depend on trace
+sampling or client reports. The first day after rollout has partial history; the route
+does not fall back to span metrics.
 
 The service queries on demand and keeps the result for `PLAYGROUND_STATS_TTL_S` seconds.
 A request that finds a stale result receives it at once while one refresh runs in the
@@ -205,26 +206,19 @@ the hostname `run.readie.org` serves only `POST /` (the `/run` route of the serv
 
 ### Configure Grafana Cloud for stats
 
-1. [Enable trace export](../docs/docs/contributing/view-traces.md#enable-export) for the
-   router and workers. The default Compose stack does not export traces.
-2. In Grafana Cloud, open **Administration → Database configurations → Traces** and
-   select **Activate** if metrics generation is disabled. Under **Advanced → Processors**,
-   enable `span-metrics` with counts and latency enabled.
-3. Under **Filter rules**, make sure span metrics include the router’s
-   `ProxyService/RequestExecution` span and the worker’s `container acquire` span. The
-   default rule excludes `INTERNAL` spans such as `container acquire`. Turn off that
-   rule for **Span metrics** or replace it with a rule that admits both spans. The
-   **Service graph** setting can stay unchanged.
-4. Under **Histogram buckets**, select **Native histograms** or **Both**, then save the
-   configuration. **Classic histograms** alone do not produce the metric that the
-   latency queries use.
-5. Create a Grafana access policy with the `metrics:read` scope only and set its token,
-   the Prometheus query URL, and the Prometheus instance ID in `PLAYGROUND_STATS_*`.
-   Do not give the service a token that can read traces: traces carry request and
-   session identifiers, and the service handles visitor input.
-
-See [Configure Tempo trace metrics](https://grafana.com/docs/grafana-cloud/platform/security-and-account-management/account-management/cloud-stacks/grafana-dbcfg-app/traces/)
-for details on Grafana Cloud’s processors, filters, and histogram types.
+1. [Enable OTLP export](../docs/docs/contributing/view-traces.md#enable-export) for the
+   router and workers. Give the collector token `metrics:write` and, if exporting traces,
+   `traces:write`. Deploy the collector pipeline and permissions before the exporters and
+   stats reader. The base Compose stack does not export metrics.
+2. Run a few calls and [verify the direct series](../docs/docs/contributing/view-traces.md#verify-direct-metrics)
+   in Grafana Explore. Verify distinct `instance` labels for replicas and native histogram
+   quantiles after at least two exports. Tempo metrics generation is not required. Retain
+   the old span metrics while verifying. To roll back, restore the previous stats reader and
+   page together. Disable direct export with `OTEL_METRICS_EXPORTER=none` if needed. Verify
+   that the previous queries return data and that a Readie call still completes.
+3. Create a separate Grafana access policy with the `metrics:read` scope only and set its
+   token, the Prometheus query URL, and the Prometheus instance ID in `PLAYGROUND_STATS_*`.
+   Do not give the playground a token that can read traces or write telemetry.
 
 ## Develop
 

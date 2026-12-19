@@ -127,19 +127,19 @@ The router and the worker log JSON by default. To read logs while debugging, swi
 
 The local compose file already sets the worker's level to `debug`.
 
-## Configure tracing
+## Configure telemetry
 
-The base, local, and production Compose configurations disable trace export by default. To enable it, follow [View traces in Grafana](/docs/contributing/view-traces). The observability override supplies `OTEL_EXPORTER_OTLP_ENDPOINT`, an optional router and worker process setting that points to the private OTLP/gRPC collector. Only the override requires `GRAFANA_OTLP_ENDPOINT` (the collector's upstream URL) and `GRAFANA_OTLP_AUTH` (the collector's Authorization header). When upgrading, rename the old backend `OTEL_EXPORTER_OTLP_ENDPOINT` entry in the root `.env` to `GRAFANA_OTLP_ENDPOINT`. Service telemetry identities are independent of the `SERVICE_NAME` network hostname.
+The base, local and production Compose configurations run without trace or metric export. To enable both, follow [View traces in Grafana](/docs/contributing/view-traces). The observability override sets `OTEL_EXPORTER_OTLP_ENDPOINT` on the router and CPU/GPU workers to point to the private OTLP/gRPC collector. Only the collector receives `GRAFANA_OTLP_ENDPOINT` (its upstream URL) and `GRAFANA_OTLP_AUTH` (its Authorization header).
 
-1. Set `READIE_TRACE_SAMPLE_RATIO` to a probability from `0` to `1`. Compose configures parent-based sampling on the router and CPU/GPU workers. The router chooses sampling for public requests; workers preserve that decision.
-2. Set `OTEL_SDK_DISABLED=true` or `OTEL_TRACES_EXPORTER=none` in the root `.env` to disable tracing across those services. Set the variable on one service through a Compose override to disable only that service. These controls prevent recording and exporter creation, rather than exporting empty batches.
+1. Set `READIE_TRACE_SAMPLE_RATIO` to a probability from `0` to `1` to change trace sampling. The router chooses sampling for public requests; workers preserve that decision. Metrics do not depend on sampling.
+2. Set `OTEL_TRACES_EXPORTER=none` or `OTEL_METRICS_EXPORTER=none` in the root `.env` to disable one signal, or set `OTEL_SDK_DISABLED=true` to disable both. Set the variable on one service through a Compose override to configure that service alone.
 3. Recreate the affected containers with the same Compose files after changing settings.
 
-Compose explicitly passes a shared allowlist of telemetry variables. It does not forward arbitrary host `OTEL_*` values. When running the router outside Compose, export tracing settings in its process environment; the router does not read them from `.env`. Add resource attributes, headers, certificates, or per-service endpoint overrides to the service's `environment` mapping when needed. Keep Grafana credentials on the collector. Do not add exporter settings to executor sandboxes or initialize an exporting SDK in the client library.
+Compose explicitly passes a shared allowlist of telemetry variables. It does not forward arbitrary host `OTEL_*` values. When running the router outside Compose, export telemetry settings in its process environment; the router does not read them from `.env`. Add resource attributes, headers, certificates, or per-service endpoint overrides to the service's `environment` mapping when needed. If you override `service.instance.id` in `OTEL_RESOURCE_ATTRIBUTES`, use a different value for each live instance. Keep Grafana credentials on the collector. Do not add exporter settings to executor sandboxes or initialize an exporting SDK in the client library.
 
 For a collector outside the private Compose network, configure its TLS listener and set `OTEL_EXPORTER_OTLP_ENDPOINT=https://collector.example.com:4317` on each exporting service. Mount its CA file and set `OTEL_EXPORTER_OTLP_CERTIFICATE` when system trust does not cover it. Use the matching client certificate/key variables for mutual TLS. Changing exporter settings does not configure the collector's listener or the services' inbound RPC TLS.
 
-Use lowercase `grpc` for `OTEL_EXPORTER_OTLP_PROTOCOL` and `otlp` or `none` for `OTEL_TRACES_EXPORTER`. Standard trace-specific settings override generic exporter settings. Export timeouts use milliseconds in both languages. On the router, unset endpoint, protocol, and timeout variables to use their fallbacks; empty values are invalid. See the shared [OpenTelemetry reference](/docs/contributing/configuration-reference#opentelemetry) for defaults, precedence, and SDK-managed validation.
+Use lowercase `grpc` for `OTEL_EXPORTER_OTLP_PROTOCOL` and `otlp` or `none` for `OTEL_TRACES_EXPORTER` and `OTEL_METRICS_EXPORTER`. Signal-specific settings override generic exporter settings. Export timeouts use milliseconds in both languages. On the router, unset endpoint, protocol, and timeout variables to use their fallbacks; empty values are invalid. See the shared [OpenTelemetry reference](/docs/contributing/configuration-reference#opentelemetry) for defaults, precedence, and SDK-managed validation.
 
 ## Configure client reports
 

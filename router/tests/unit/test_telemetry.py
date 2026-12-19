@@ -2,16 +2,28 @@ from __future__ import annotations
 
 import os
 import threading
+from collections.abc import AsyncIterator
+from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import grpc
 import pytest
 from opentelemetry import trace
+from opentelemetry.sdk.metrics import MeterProvider
+from opentelemetry.sdk.metrics.export import ExponentialHistogram, InMemoryMetricReader, Sum
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from pydantic import ValidationError
 
 from readie_router import telemetry
+from readie_router.client_reports import ClientReports
+from readie_router.errors import NoCapacityError
+from readie_router.grpcserver.proxy_service import ProxyService
+from readie_router.grpcserver.session_gate import SessionGate
+from readie_router.proto import proxy_pb2
+from readie_router.scheduling.scheduler import Scheduler
+from tests.fakes.worker import FakeWorker
 
 
 @pytest.fixture(autouse=True)
@@ -85,7 +97,7 @@ def test_provider_exports_on_shutdown_using_trace_specific_options(
         with provider.get_tracer("test").start_as_current_span("call"):
             pass
     finally:
-        telemetry.shutdown_tracer(provider)
+        telemetry.shutdown_providers(provider)
     assert [span.name for span in exporter.get_finished_spans()] == ["call"]
 
 
@@ -93,7 +105,52 @@ def test_shutdown_stops_waiting_for_a_blocked_provider(caplog: pytest.LogCapture
     release = threading.Event()
     provider = Mock(spec=TracerProvider, shutdown=release.wait)
     try:
-        telemetry.shutdown_tracer(provider, timeout=0.01)
+        telemetry.shutdown_providers(provider, timeout=0.01)
         assert "shutdown exceeded" in caplog.text
     finally:
         release.set()
+
+
+async def test_capacity_rejection_records_one_count_and_duration_with_tracing_off() -> None:
+    traces = telemetry.create_tracer_provider(None)
+    reader = InMemoryMetricReader()
+    meters = MeterProvider(metric_readers=[reader], views=[telemetry.request_duration_view()])
+    scheduler, reports = Mock(spec=Scheduler), Mock(spec=ClientReports)
+    scheduler.provision.side_effect = NoCapacityError(candidates=1)
+    reports.grant_report_token.return_value = nullcontext()
+    proxy = ProxyService(
+        scheduler,
+        FakeWorker(),
+        SessionGate(wait_timeout=1),
+        execution_timeout=1,
+        default_memory=1,
+        reports=reports,
+        tracer=traces.get_tracer("test"),
+        meter=meters.get_meter("test"),
+    )
+    context = Mock(spec=grpc.aio.ServicerContext)
+    context.abort.side_effect = grpc.aio.AbortError
+
+    async def request() -> AsyncIterator[proxy_pb2.ClientExecutionRequest]:
+        yield proxy_pb2.ClientExecutionRequest(
+            request_id="test", config=proxy_pb2.ExecutionConfig()
+        )
+
+    try:
+        with pytest.raises(grpc.aio.AbortError):
+            await proxy.RequestExecution(request(), context)
+        data = reader.get_metrics_data()
+        assert data is not None
+        [scope] = data.resource_metrics[0].scope_metrics
+        by_name = {metric.name: metric.data for metric in scope.metrics}
+        calls, duration = by_name["readie.requests"], by_name["readie.request.duration"]
+        assert isinstance(calls, Sum)
+        [count] = calls.data_points
+        assert count.value == 1
+        assert count.attributes == {"outcome": "error", "reason": "no_capacity"}
+        assert isinstance(duration, ExponentialHistogram)
+        [timing] = duration.data_points
+        assert timing.count == 1
+        assert timing.attributes == {"outcome": "error"}
+    finally:
+        telemetry.shutdown_providers(traces, meters)

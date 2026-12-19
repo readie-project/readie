@@ -297,34 +297,36 @@ where that name resolves to a local interface.
 ### OpenTelemetry
 
 `telemetry.py` reads standard, case-sensitive `OTEL_*` process environment
-variables and builds and shuts down the provider. The router's `.env` settings
-file does not configure OpenTelemetry. Base Compose disables trace export by
+variables and builds and shuts down both providers. The router's `.env` settings
+file does not configure OpenTelemetry. Base Compose disables trace and metric export by
 default and needs no Grafana credentials. The optional
 [observability overlay](../docs/docs/contributing/view-traces.md) enables OTLP
 export to a private collector.
 
-- Compose sets `OTEL_SERVICE_NAME=readie-router`, independent of the advertised
-  hostname. The SDK uses `OTEL_RESOURCE_ATTRIBUTES` for additional attributes,
-  gives `OTEL_SERVICE_NAME` precedence over its `service.name` attribute, and
-  uses its `unknown_service` fallback when neither supplies a name.
+- Both providers share the resource. The service name defaults to `readie-router`,
+  the value Compose sets, independent of the advertised hostname. `OTEL_SERVICE_NAME`
+  overrides `service.name` from `OTEL_RESOURCE_ATTRIBUTES`. The router generates a
+  UUID for `service.instance.id` at startup unless supplied in `OTEL_RESOURCE_ATTRIBUTES`.
+  An override must be unique per live instance.
 - `OTEL_EXPORTER_OTLP_ENDPOINT` defaults to `https://localhost:4317`. The observability
   overlay sets `http://telemetry-agent:4317`. TLS is no longer forced off. Standard
   headers, CA certificates, and client certificate/key settings use SDK handling.
-- The router supports `OTEL_TRACES_EXPORTER=otlp` (the standalone default, also used
-  for an empty selector) and `OTEL_EXPORTER_OTLP_PROTOCOL=grpc`. `OTEL_SDK_DISABLED=true`
-  or `OTEL_TRACES_EXPORTER=none` disables recording and skips exporter setup.
-  An explicit SDK disable also skips validation of the exporter selector.
-- Signal-specific `OTEL_EXPORTER_OTLP_TRACES_*` settings override generic
-  settings. Use lowercase values for the exporter and protocol. Unset endpoint,
-  protocol, and timeout variables to use the fallback; empty values are invalid.
-  Export timeout variables use milliseconds, default `10000`; the tracing
-  configuration converts them to the Python exporter's seconds API.
+- `OTEL_TRACES_EXPORTER` and `OTEL_METRICS_EXPORTER` each accept `otlp` (the
+  standalone default, including an empty selector) or `none`. `none` skips
+  instrumentation recording and exporter setup for that signal.
+  `OTEL_SDK_DISABLED=true` disables both and skips selector validation.
+- Only `grpc` is supported. `OTEL_EXPORTER_OTLP_TRACES_*` and
+  `OTEL_EXPORTER_OTLP_METRICS_*` override generic settings for their signal.
+  Unset endpoint, protocol, and timeout variables to use the fallback; empty
+  values are invalid. Export timeouts use milliseconds, default `10000`; the
+  router converts them to the Python exporter's seconds API.
 - The SDK reads `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG`, and standard
   batch processor settings. Compose uses `parentbased_traceidratio` with
   `READIE_TRACE_SAMPLE_RATIO`, default `1.0`. Public callers cannot choose the
   trace identity or sampling decision; workers preserve the router's decision.
-- Application draining precedes tracer shutdown, which has a five-second
-  best-effort wait budget. Telemetry loss never changes a completed result.
+- Application draining precedes shutdown, which flushes both providers with a
+  shared five-second best-effort wait budget. Telemetry loss never changes a
+  completed result.
 
 The `ProxyService/RequestExecution` root span records requested budgets in three
 parallel integer arrays: `config.budgets.kind`, `config.budgets.alloc` and
@@ -333,12 +335,31 @@ requests no budgets.
 
 The span records the final gRPC code in `rpc.grpc.status_code` and, on failure,
 the classified client-visible message in `readie.status_message`, never worker
-or exception text. Following the OpenTelemetry gRPC server conventions, only
-`UNKNOWN`, `DEADLINE_EXCEEDED`, `UNIMPLEMENTED`, `INTERNAL`, `UNAVAILABLE` and
-`DATA_LOSS` set span status `ERROR`, with `error.type` set to the code name. Caller
-errors such as `INVALID_ARGUMENT`, `RESOURCE_EXHAUSTED` and `NOT_FOUND` leave the
-status `UNSET`. An exception that escapes the handler reaches the client as
-`UNKNOWN` and records its class, not its message, in `error.type`.
+or exception text. `UNKNOWN`, `DEADLINE_EXCEEDED`, `UNIMPLEMENTED`, `INTERNAL`,
+`UNAVAILABLE` and `DATA_LOSS` set span status `ERROR`, with `error.type` set to
+the code name. Actual capacity failures also set status `ERROR` and
+`error.type=RESOURCE_EXHAUSTED`. A busy session leaves the status `UNSET` even
+though the RPC returns `RESOURCE_EXHAUSTED`. An exception that escapes the
+handler reaches the client as `UNKNOWN` and records its class, not its message,
+in `error.type`.
+
+`readie.requests` counts completed execution RPCs (unit `1`), including rejections,
+with `outcome` (`success`, `invalid`, `cancelled`, `error`) and a fixed `reason`
+for `invalid` and `error`. A user exception delivered in the result counts as a
+successful RPC. `readie.request.duration` measures the same RPC with `outcome`
+only, in seconds, as a base-2 exponential histogram. It does not measure client
+latency. Both export cumulatively every 60 seconds by default, independently of
+trace sampling and client completion reports. See the
+[metric labels](https://readie.org/docs/contributing/view-traces#verify-direct-metrics)
+for the reason values.
+
+A worker that advertises `readie-provision-header: 1` on `PostWorkerStatus`
+acknowledges acquisition with `readie-provisioned: 1` in the execution response
+headers. The router sends the placement header first and waits for that
+acknowledgement before uploading chunks. This preserves rejection status and
+trailers when a concurrent write would hide them. Older workers can require
+payload before responding, so the router waits at most 50 ms or one tenth of
+`EXECUTION_TIMEOUT`, whichever is shorter, for an early rejection from them.
 
 The former `OTEL_AGENT_ENDPOINT` setting is removed. Use
 `OTEL_EXPORTER_OTLP_ENDPOINT` instead. Grafana credentials belong only on the

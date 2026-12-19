@@ -2,6 +2,7 @@ name: readie
 
 x-telemetry-env: &telemetry-env
   OTEL_TRACES_EXPORTER: "${OTEL_TRACES_EXPORTER:-none}"
+  OTEL_METRICS_EXPORTER: "${OTEL_METRICS_EXPORTER:-none}"
   OTEL_SDK_DISABLED: "${OTEL_SDK_DISABLED:-false}"
   OTEL_TRACES_SAMPLER: parentbased_traceidratio
   OTEL_TRACES_SAMPLER_ARG: "${READIE_TRACE_SAMPLE_RATIO:-1.0}"
@@ -255,7 +256,7 @@ services:
       PLAYGROUND_ALLOWED_ORIGINS: ${PLAYGROUND_ALLOWED_ORIGINS:-https://readie.org}
       # Use a token that only the playground has.
       READIE_AUTH_TOKEN: ${PLAYGROUND_AUTH_TOKEN:-}
-      # The Prometheus API that /stats reads span metrics from, for the docs stats page.
+      # The Prometheus API that /stats reads metrics from, for the docs stats page.
       # Empty turns /stats off. Use a token that can read metrics only.
       PLAYGROUND_STATS_PROMETHEUS_URL: ${PLAYGROUND_STATS_PROMETHEUS_URL:-}
       PLAYGROUND_STATS_PROMETHEUS_USER: ${PLAYGROUND_STATS_PROMETHEUS_USER:-}

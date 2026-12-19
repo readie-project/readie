@@ -11,10 +11,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/codes"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/readie-project/readie/worker/internal/executor"
+	"github.com/readie-project/readie/worker/internal/telemetry"
 	"github.com/readie-project/readie/worker/internal/testutil/fakeexecutor"
 	pb "github.com/readie-project/readie/worker/proto"
 )
@@ -61,8 +64,14 @@ func TestTelemetry_SameContainerFollowUpDoesNotWaitForTheTrailer(t *testing.T) {
 	gate := make(chan struct{})
 	provider := sdktrace.NewTracerProvider()
 	t.Cleanup(func() { require.NoError(t, provider.Shutdown(context.Background())) })
+	reader := sdkmetric.NewManualReader()
+	meters := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader), sdkmetric.WithView(telemetry.ReadinessView()))
+	t.Cleanup(func() { require.NoError(t, meters.Shutdown(context.Background())) })
 	h := newHarness(t, withExecutor(fakeexecutor.Options{Reply: []byte("executor-result"), TelemetryGate: gate}),
-		func(o *harnessOptions) { o.tracer = provider.Tracer("worker") })
+		func(o *harnessOptions) {
+			o.tracer = provider.Tracer("worker")
+			o.meter = meters.Meter("worker")
+		})
 	id := executeToEOF(t, h, "")
 	firstExecutor := h.lastExecutor()
 	require.NotNil(t, firstExecutor)
@@ -78,6 +87,23 @@ func TestTelemetry_SameContainerFollowUpDoesNotWaitForTheTrailer(t *testing.T) {
 	require.Same(t, firstExecutor, h.lastExecutor())
 	require.Len(t, firstExecutor.Requests(), 2)
 	require.NoError(t, h.Shutdown())
+
+	var data metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(t.Context(), &data))
+	require.Len(t, data.ScopeMetrics, 1)
+	attempts := map[string]uint64{}
+	for _, m := range data.ScopeMetrics[0].Metrics {
+		if m.Name != telemetry.ReadyDuration {
+			continue
+		}
+		ready, ok := m.Data.(metricdata.ExponentialHistogram[float64])
+		require.True(t, ok)
+		for _, point := range ready.DataPoints {
+			startup, _ := point.Attributes.Value("startup_type")
+			attempts[startup.AsString()] = point.Count
+		}
+	}
+	require.Equal(t, map[string]uint64{"cold": 1, "warm": 1}, attempts)
 }
 
 func TestTelemetry_InvalidOrStalledTrailersDoNotFailDeliveredResults(t *testing.T) {

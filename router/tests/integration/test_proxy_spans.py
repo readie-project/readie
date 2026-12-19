@@ -64,7 +64,8 @@ async def traced_router(
                     worker_uri="worker-1:50052",
                     status=registry_pb2.STATUS_READY,
                     flavor="gpu",
-                )
+                ),
+                metadata=(("readie-provision-header", "1"),),
             )
             yield TracedRouter(harness, exporter)
     finally:
@@ -96,29 +97,38 @@ async def test_budgets_export_as_parallel_lists_and_success_leaves_status_unset(
 
 
 @pytest.mark.parametrize(
-    ("worker_code", "span_status"),
+    ("worker_code", "reason", "span_status"),
     [
-        # A caller error follows the OpenTelemetry gRPC server conventions.
-        (grpc.StatusCode.RESOURCE_EXHAUSTED, StatusCode.UNSET),
-        (grpc.StatusCode.UNAVAILABLE, StatusCode.ERROR),
+        (grpc.StatusCode.RESOURCE_EXHAUSTED, None, StatusCode.ERROR),
+        (grpc.StatusCode.RESOURCE_EXHAUSTED, "provisioning_failed", StatusCode.UNSET),
+        (grpc.StatusCode.UNAVAILABLE, None, StatusCode.ERROR),
     ],
 )
 async def test_failed_call_records_its_classified_code_on_the_span(
-    traced_router: TracedRouter, worker_code: grpc.StatusCode, span_status: StatusCode
+    traced_router: TracedRouter,
+    worker_code: grpc.StatusCode,
+    reason: str | None,
+    span_status: StatusCode,
 ) -> None:
+    trailer = grpc.aio.Metadata()
+    if reason is not None:
+        trailer.add("readie-failure-reason", reason)
     traced_router.harness.worker.error = grpc.aio.AioRpcError(
         code=worker_code,
         initial_metadata=grpc.aio.Metadata(),
-        trailing_metadata=grpc.aio.Metadata(),
+        trailing_metadata=trailer,
         details="private worker failure details",
     )
     with pytest.raises(grpc.aio.AioRpcError) as caught:
         await execute(traced_router.harness, header(), chunk(b"body"))
 
+    # A write racing the rejection can erase the worker's status and trailers.
+    assert not traced_router.harness.worker.calls[0].payload
     span = traced_router.execution_span()
     assert span.attributes is not None
     assert span.attributes["rpc.grpc.status_code"] == worker_code.value[0]
     assert span.status.status_code is span_status
     # Pins a past bug: the SDK replaced the classified status with a generic one.
     if span_status is StatusCode.ERROR:
+        assert span.attributes["error.type"] == worker_code.name
         assert span.status.description == caught.value.details()

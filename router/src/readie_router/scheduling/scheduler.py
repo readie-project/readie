@@ -16,6 +16,7 @@ from readie_router.clock import Clock
 from readie_router.errors import (
     CheckpointConflictError,
     NoCapacityError,
+    NoWorkersForFlavorError,
     NoWorkersRegisteredError,
     OptimizedExecutionConflictError,
     SessionExpiredError,
@@ -30,7 +31,7 @@ from readie_router.scheduling.models import (
     SessionRecord,
     WorkerView,
 )
-from readie_router.scheduling.policy import WorkerSelector
+from readie_router.scheduling.policy import FlavorFilter, WorkerSelector
 from readie_router.scheduling.state import ClusterState
 
 
@@ -130,6 +131,7 @@ class Scheduler:
             packages=packages,
             ignored_packages=ignored,
             ignored_versions=ignored_versions,
+            provision_header=worker.provision_header,
         )
         self._state.open_lease(placement)
 
@@ -187,6 +189,9 @@ class Scheduler:
 
         chosen = self._selector.select(candidates, demand)
         if chosen is None:
+            flavor = FlavorFilter()
+            if not any(flavor.admits(candidate, demand) for candidate in candidates):
+                raise NoWorkersForFlavorError(candidates=len(candidates))
             raise NoCapacityError(candidates=len(candidates))
 
         # A cold start: pick the cheapest checkpoint from the chosen worker's

@@ -1,9 +1,7 @@
-"""Usage statistics for the docs stats page, read from span metrics in Prometheus.
+"""Usage statistics from the router's and worker's direct OpenTelemetry metrics.
 
-The numbers come from the span metrics that Grafana's metrics-generator derives from the
-router's and worker's traces. The service queries them on demand and caches the result, so
-the number of queries depends on the cache lifetime, not on the number of visitors. The
-token it uses needs only to read metrics: span metrics carry no request or session IDs.
+The service queries the translated Prometheus series on demand and caches the result.
+The token only needs to read metrics, which carry no request or session IDs.
 """
 
 from __future__ import annotations
@@ -15,7 +13,6 @@ import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from itertools import pairwise
 from typing import Any, Protocol, TypedDict
 
 import httpx
@@ -39,25 +36,17 @@ SCHEMA_VERSION = 1
 WINDOW = timedelta(hours=24)
 BUCKET = timedelta(hours=1)
 
-# Metric and label names as Grafana's metrics-generator writes them. Latency is a native
-# histogram in seconds, so it has no _bucket series and quantiles take no "by (le)".
-CALLS = "traces_spanmetrics_calls_total"
-LATENCY = "traces_spanmetrics_latency"
-STATUS_LABEL = "status_code"
-ERROR_STATUS = "STATUS_CODE_ERROR"
-
-# One request through the router, from the request header to the last response frame. The
-# router marks it as an error only for failures on Readie's side, not for invalid requests.
-REQUEST_SPAN = 'service="readie-router", span_name="ProxyService/RequestExecution"'
-# The worker getting a sandbox ready: reusing a warm container, restoring a checkpoint, or
-# starting a new container.
-SANDBOX_SPAN = 'service="readie-worker", span_name="container acquire"'
+# Grafana's OTLP translation gives the counter and seconds histograms these suffixes.
+# Native histograms have no _bucket series and quantiles take no "by (le)".
+CALLS = "readie_requests_total"
+REQUEST_DURATION = 'readie_request_duration_seconds{outcome="success"}'
+SANDBOX_DURATION = "readie_sandbox_ready_duration_seconds"
 
 QUANTILES = {"p50": 0.5, "p95": 0.95, "p99": 0.99}
 
-# A series whose first sample comes this long after the window opens started inside the
-# window, so its first value counts too. Grafana writes span metrics about once a minute.
-SERIES_START_GRACE = timedelta(minutes=2)
+# Fetch a baseline across slow export intervals and short collector outages.
+# Only samples after the reporting boundary contribute to the hourly counts.
+BASELINE_LOOKBACK = timedelta(hours=1)
 
 
 class StatsQueryError(Exception):
@@ -76,7 +65,7 @@ class HourlyCount(TypedDict):
 
 
 class Requests(TypedDict):
-    """Requests served in the window."""
+    """Execution RPCs completed in the window, including failures."""
 
     total: int
     hourly: list[HourlyCount]
@@ -209,7 +198,7 @@ def prometheus_client(
 
 
 def _quantile(selector: str, q: float) -> str:
-    return f"histogram_quantile({q}, sum(increase({LATENCY}{{{selector}}}[{_duration(WINDOW)}])))"
+    return f"histogram_quantile({q}, sum(increase({selector}[{int(WINDOW / BUCKET)}h])))"
 
 
 def _percentiles(values: Sequence[float | None]) -> Percentiles | None:
@@ -222,36 +211,35 @@ def _percentiles(values: Sequence[float | None]) -> Percentiles | None:
 def _increments(series: Series, opened: datetime) -> list[tuple[datetime, float]]:
     """How much a counter grew, and when, from its stored samples.
 
-    A drop is a reset, after which the counter counts from zero again. A series whose first
-    sample comes well after ``opened`` started inside the window, so its first value counts.
+    Use the last sample at or before the boundary as the baseline. New series
+    and counter resets start at zero, regardless of the export interval.
     """
-    points = series.points
-    if not points:
-        return []
     increments: list[tuple[datetime, float]] = []
-    first_at, first = points[0]
-    if first > 0 and first_at - opened > SERIES_START_GRACE:
-        increments.append((first_at, first))
-    for (_, before), (at, after) in pairwise(points):
+    before = 0.0
+    for at, after in series.points:
         grown = after - before if after >= before else after
-        if grown > 0:
+        if at > opened and grown > 0:
             increments.append((at, grown))
+        before = after
     return increments
 
 
 def _requests(
     series: list[Series], now: datetime, hours: int
 ) -> tuple[Requests | None, float | None]:
-    """Requests per hour of the window, and the share of them that did not fail."""
+    """Requests per hour, and the share of successes among successes and errors."""
     opened = now - hours * BUCKET
     counts = [0.0] * hours
-    errors = 0.0
+    successes = errors = 0.0
     for one in series:
+        outcome = one.labels.get("outcome")
         for at, grown in _increments(one, opened):
             # Hour i covers (opened + i hours, opened + i + 1 hours].
             index = min(hours - 1, max(0, math.ceil((at - opened) / BUCKET) - 1))
             counts[index] += grown
-            if one.labels.get(STATUS_LABEL) == ERROR_STATUS:
+            if outcome == "success":
+                successes += grown
+            elif outcome == "error":
                 errors += grown
     total = sum(counts)
     if not total:
@@ -263,7 +251,8 @@ def _requests(
             for i, count in enumerate(counts)
         ],
     )
-    return requests, round(1 - errors / total, 4)
+    eligible = successes + errors
+    return requests, round(successes / eligible, 4) if eligible else None
 
 
 async def _attempt[T](work: Awaitable[T]) -> T | StatsQueryError:
@@ -284,10 +273,12 @@ async def build_snapshot(source: MetricsSource, now: datetime) -> Snapshot:
     now = now.replace(microsecond=0)
     hours = int(WINDOW / BUCKET)
     queries = [
-        _quantile(span, q) for span in (REQUEST_SPAN, SANDBOX_SPAN) for q in QUANTILES.values()
+        _quantile(selector, q)
+        for selector in (REQUEST_DURATION, SANDBOX_DURATION)
+        for q in QUANTILES.values()
     ]
     calls, quantiles = await asyncio.gather(
-        _attempt(source.samples(f"{CALLS}{{{REQUEST_SPAN}}}", WINDOW, now)),
+        _attempt(source.samples(CALLS, WINDOW + BASELINE_LOOKBACK, now)),
         asyncio.gather(*(_attempt(source.instant(query, now)) for query in queries)),
     )
     failures = [o for o in (calls, *quantiles) if isinstance(o, StatsQueryError)]

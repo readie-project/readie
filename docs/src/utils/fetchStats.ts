@@ -8,8 +8,14 @@ export type Stats = {
   generated_at: string;
   window_hours: number;
   requests: {total: number; hourly: {start: string; count: number}[]} | null;
+  // Successes divided by successes plus server errors; null when neither occurred.
   success_rate: number | null;
-  latency_ms: {end_to_end: Percentiles | null; sandbox_ready: Percentiles | null};
+  latency_ms: {
+    // Version 1 key: successful router RPCs, not client-observed time.
+    end_to_end: Percentiles | null;
+    // Per attempt, from acquisition through executor connection.
+    sandbox_ready: Percentiles | null;
+  };
 };
 
 const TIMEOUT_MS = 10_000;

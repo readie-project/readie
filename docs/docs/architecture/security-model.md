@@ -81,9 +81,9 @@ The check sits behind an `Authenticator` protocol, so a deployment can replace t
 
 ## Telemetry export
 
-The default Compose stack runs without trace export, a collector or Grafana credentials. The [observability overlay](/docs/contributing/view-traces) connects the router and workers to a private collector using plaintext OTLP/gRPC on the trusted container network. The collector has no published host port. Only the collector receives Grafana credentials. It owns batching and backend routing. Exporter settings and collector credentials are not forwarded into executor sandboxes.
+The Compose stack runs without trace or metric export, a collector or Grafana credentials unless you select the observability overlay. The [observability overlay](/docs/contributing/view-traces) connects the router and workers to a private collector using plaintext OTLP/gRPC on the trusted container network. The collector has no published host port. Only the collector receives Grafana credentials. It owns batching and backend routing. Exporter settings and collector credentials are not forwarded into executor sandboxes.
 
-Public callers cannot choose trace identity or sampling. The router makes the sampling decision, and workers preserve it under parent-based sampling. Client completion-report opt-in is independent of server tracing. A collector outside the trusted network requires TLS configured on both the exporter and collector; exporter TLS does not change inbound RPC security. See [Configure tracing](/docs/contributing/configure-services#configure-tracing).
+Public callers cannot choose trace identity or sampling. The router makes the sampling decision, and workers preserve it under parent-based sampling. Client completion-report opt-in is independent of server tracing. A collector outside the trusted network requires TLS configured on both the exporter and collector; exporter TLS does not change inbound RPC security. See [Configure telemetry](/docs/contributing/configure-services#configure-telemetry).
 
 ## Executor telemetry
 

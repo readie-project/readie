@@ -154,7 +154,7 @@ There are three kinds of documentation, each with one audience:
 | Pipeline stages, outputs or commands | `pipeline/README.md`; site `architecture/building-checkpoints`, `contributing/build-checkpoints` |
 | The MCP server (`/mcp`) or the agent plugins | `playground/README.md`, `nginx/README.md` and `SECURITY.md`; site `guides/claude-code`. The plugins live in `readie-project/plugins`. Their skills' `reference/*.md` condense the site's `guides/sdk`, `guides/errors` and `guides/troubleshooting`, so a change to those pages needs a matching change there |
 | The playground service, its settings or its deployment | `playground/README.md` and `SECURITY.md`. The site does not describe the playground's architecture or concepts |
-| The `/stats` response or the spans it reads | `playground/README.md` (Stats); `docs/src/utils/fetchStats.ts`, and the copy of `docs/src/pages/stats.tsx` that says what each value measures |
+| The `/stats` response or the metrics it reads | `playground/README.md` (Stats); `docs/src/utils/fetchStats.ts`, and the copy of `docs/src/pages/stats.tsx` that says what each value measures |
 | Trust boundaries, auth, TLS or network defaults | `SECURITY.md`; site `architecture/security-model`, `architecture/security`, `contributing/deploy-with-tls` |
 | CI jobs or the PR checklist | `CONTRIBUTING.md`; site `contributing/pull-requests` |
 | A Python version floor | This file, `CONTRIBUTING.md`, `pkg/README.pypi.md`, site `getting-started/installation`, `getting-started/faq`, `guides/troubleshooting` |

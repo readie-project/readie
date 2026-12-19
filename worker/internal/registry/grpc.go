@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
 	"github.com/readie-project/readie/worker/internal/logging"
@@ -57,6 +58,8 @@ func (r *GRPCReporter) WorkerStatus(ctx context.Context, workerStatus pb.Status)
 	ctx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
 
+	// Older workers need the payload before they send any response headers.
+	ctx = metadata.AppendToOutgoingContext(ctx, "readie-provision-header", "1")
 	res, err := r.client.PostWorkerStatus(ctx, &pb.WorkerStatus{
 		WorkerId:     r.workerID,
 		WorkerUri:    r.workerURI,

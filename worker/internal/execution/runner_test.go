@@ -414,7 +414,7 @@ func newHarness(t *testing.T, cfg execution.RunnerConfig, tune func(*harness)) *
 		cfg.SessionOptions.IdleTimeout = 200 * time.Millisecond
 	}
 
-	h.runner = execution.NewRunner(h.containers, h.dialer, h.registry, cfg, logging.Discard(), h.tracer)
+	h.runner = execution.NewRunner(h.containers, h.dialer, h.registry, cfg, logging.Discard(), h.tracer, nil)
 	return h
 }
 
@@ -827,7 +827,7 @@ func TestRun_RoutineSideChannelCancellationIsNotWarned(t *testing.T) {
 				FirstByteTimeout: 5 * time.Second,
 				IdleTimeout:      200 * time.Millisecond,
 			},
-		}, slog.New(handler), nil)
+		}, slog.New(handler), nil, nil)
 
 	_, err := h.runner.Run(context.Background(), request(), &chunkSource{}, h.sink)
 	require.NoError(t, err)
@@ -853,7 +853,7 @@ func TestRun_DoesNotOpenSandboxLogsForClientOutput(t *testing.T) {
 				FirstByteTimeout: 5 * time.Second,
 				IdleTimeout:      200 * time.Millisecond,
 			},
-		}, slog.New(handler), nil)
+		}, slog.New(handler), nil, nil)
 
 	_, err := h.runner.Run(context.Background(), request(), &chunkSource{}, h.sink)
 	require.NoError(t, err)
